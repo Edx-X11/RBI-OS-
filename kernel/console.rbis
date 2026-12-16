@@ -84,7 +84,7 @@ fn set_fg(color) { con_fg = color }
 fn draw_banner() {
     screen.fill(0, 0, screen.width, screen.height, ROSE_BG)
     screen.fill(0, 0, screen.width, 6, ROSE_PINK)          // the E_DX Rose accent bar
-    screen.fill(32, 32, 520, 96, ROSE_CARD)                // the boot card
+    screen.fill(32, 32, 580, 96, ROSE_CARD)                // the boot card
     screen.fill(32, 32, 6, 96, ROSE_PINK)
     screen.text("RBI Kernel", 60, 48, ROSE_PINK, 4)
     screen.text("A kernel written in RBIScript", 60, 94, ROSE_MUTED, 2)
