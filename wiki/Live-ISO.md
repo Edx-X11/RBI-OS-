@@ -21,7 +21,8 @@ Hub and the Calamares installer come later (see [[RBI OS Distribution|RBI-OS-Dis
 3. Choose **RBI OS live** in the boot menu (BIOS or UEFI). You're logged straight in as the live user `rbi`, with no
    password; `sudo` works without one too.
 
-The first time the desktop starts it switches on RBiPlaneDE: Rose at night, Rose Dawn by day, with its taskbar.
+The first time the desktop starts it switches on RBiPlaneDE: Rose at night, Rose Dawn by day, with its taskbar and
+the dynamic wallpaper, which fades through dawn, day, dusk and night.
 
 ## Install
 

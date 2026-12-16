@@ -1,9 +1,9 @@
 #!/bin/sh
 # RBI OS live: the first time the live user logs in, switch on RBiPlaneDE (Rose by night, Dawn by
-# day, with its taskbar) and its wallpaper. Runs once, from ~/.config/autostart.
+# day, with its taskbar) and its dynamic wallpaper, which fades through dawn, day, dusk and night. Runs once, from ~/.config/autostart.
 marker="$HOME/.config/rbi-live-setup.done"
 [ -e "$marker" ] && exit 0
 sleep 3
-rbiplane apply auto --layout && rbiplane wallpaper panes
+rbiplane apply auto --layout && rbiplane wallpaper panes --dynamic
 mkdir -p "$(dirname "$marker")" && touch "$marker"
 printf 'RBI OS live: RBiPlaneDE is on\n' > /dev/ttyS0 2>/dev/null || true
