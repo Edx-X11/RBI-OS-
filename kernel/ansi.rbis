@@ -1,0 +1,144 @@
+// kernel/ansi.rbis: the escape codes terminals use, so the kernel's screen and a terminal on its
+// serial port (RB-Term, PuTTY, screen) show the same colours. (MIT)
+//
+// The console sends ESC [ 38;2;r;g;b m for every colour it switches to. Everything printed goes
+// through putc to the serial port as it is, and to the screen through ansi_feed, which reads:
+//   ESC [ ... m      colours: 0 (reset), 30-37 and 90-97, 39, 38;5;n, 38;2;r;g;b
+//   ESC [ H          cursor home        ESC [ 2J   clear the screen        ESC [ K   clear to the end of the line
+
+// What a sequence asked for, for the console to act on
+const ANSI_NONE = 0
+const ANSI_COLOUR = 1
+const ANSI_CLEAR = 2
+const ANSI_HOME = 3
+const ANSI_CLEAR_LINE = 4
+
+var ansi_state = 0        // 0: text, 1: after ESC, 2: inside ESC [ ... ; 3: ESC ] (a title), until BEL
+var ansi_count = 0        // parameters seen so far
+var ansi_value = 0        // the parameter being read
+var ansi_fg = ROSE_TEXT
+var ansi_action = ANSI_NONE
+let ansi_args = reserve(16)   // up to 16 parameters
+
+// The 16 terminal colours, from the same rose palette as the screen.
+fn ansi_colour(n) {
+    if n == 0 { return 0x24131B }
+    if n == 1 { return 0xEC7A98 }
+    if n == 2 { return 0x8FD6A5 }
+    if n == 3 { return 0xF0A359 }
+    if n == 4 { return 0x6694D9 }
+    if n == 5 { return 0xE7A3AD }
+    if n == 6 { return 0x78C2C0 }
+    if n == 7 { return 0xF1DFE3 }
+    if n == 8 { return 0x8A7682 }
+    if n == 9 { return 0xF59AB2 }
+    if n == 10 { return 0xA9E4BB }
+    if n == 11 { return 0xF5C07F }
+    if n == 12 { return 0x8CB0E8 }
+    if n == 13 { return 0xF3C1C9 }
+    if n == 14 { return 0x9AD9D6 }
+    return 0xFFF4F6
+}
+
+// Parameters are kept as bytes: every one the console uses (colours, 38, 2) fits.
+fn ansi_arg(i) {
+    return 0 if i >= ansi_count
+    return ansi_args[i]
+}
+
+fn ansi_push() {
+    if ansi_count < 16 {
+        ansi_args[ansi_count] = ansi_value > 255 ? 255 : ansi_value
+        ansi_count += 1
+    }
+    ansi_value = 0
+    return 0
+}
+
+// Colours from ESC [ ... m
+fn ansi_sgr() {
+    if ansi_count == 0 {
+        ansi_fg = ROSE_TEXT
+        return ANSI_COLOUR
+    }
+    var i = 0
+    while i < ansi_count {
+        let a = ansi_arg(i)
+        if a == 0 or a == 39 {
+            ansi_fg = ROSE_TEXT
+        } else if a >= 30 and a <= 37 {
+            ansi_fg = ansi_colour(a - 30)
+        } else if a >= 90 and a <= 97 {
+            ansi_fg = ansi_colour(a - 90 + 8)
+        } else if a == 38 and ansi_arg(i + 1) == 2 {
+            ansi_fg = (ansi_arg(i + 2) & 0xFF) << 16 | (ansi_arg(i + 3) & 0xFF) << 8 | (ansi_arg(i + 4) & 0xFF)
+            i += 4
+        } else if a == 38 and ansi_arg(i + 1) == 5 {
+            let n = ansi_arg(i + 2)
+            if n < 16 { ansi_fg = ansi_colour(n) }
+            i += 2
+        }
+        i += 1
+    }
+    return ANSI_COLOUR
+}
+
+// Feeds one byte. Returns the byte if it is text to draw, or -1 if it was part of an escape code;
+// then ansi_action says what the code asked for (ANSI_NONE if nothing the screen needs to do).
+fn ansi_feed(c) {
+    ansi_action = ANSI_NONE
+    if ansi_state == 0 {
+        if c == 27 {
+            ansi_state = 1
+            return -1
+        }
+        return c
+    }
+    if ansi_state == 1 {
+        if c == ord("[") {
+            ansi_state = 2
+            ansi_count = 0
+            ansi_value = 0
+        } else if c == ord("]") {
+            ansi_state = 3
+        } else {
+            ansi_state = 0
+        }
+        return -1
+    }
+    if ansi_state == 3 { // a window title: ends with BEL or ESC
+        if c == 7 or c == 27 { ansi_state = 0 }
+        return -1
+    }
+    // inside ESC [
+    if c >= ord("0") and c <= ord("9") {
+        ansi_value = ansi_value * 10 + (c - ord("0"))
+        if ansi_value > 1000 { ansi_value = 1000 }
+        return -1
+    }
+    if c == ord(";") {
+        ansi_push()
+        return -1
+    }
+    if c >= 0x40 and c <= 0x7E { // the final byte says what it was
+        if ansi_value != 0 or ansi_count > 0 { ansi_push() }
+        ansi_state = 0
+        if c == ord("m") {
+            ansi_action = ansi_sgr()
+        } else if c == ord("H") {
+            ansi_action = ANSI_HOME
+        } else if c == ord("J") and ansi_arg(0) == 2 {
+            ansi_action = ANSI_CLEAR
+        } else if c == ord("K") {
+            ansi_action = ANSI_CLEAR_LINE
+        }
+        return -1
+    }
+    return -1   // ? and other intermediate bytes
+}
+
+// Writes ESC [ 38;2;r;g;b m: the colour for both the screen and a serial terminal.
+fn ansi_set_fg(color) {
+    puts("\e[38;2;{(color >> 16) & 0xFF};{(color >> 8) & 0xFF};{color & 0xFF}m")
+    return 0
+}

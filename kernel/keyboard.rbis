@@ -37,11 +37,14 @@ fn keyboard_next() {
     return sc
 }
 
-// Waits for a key that makes a character; sleeps the CPU in between.
+// Waits for a key that makes a character, from the keyboard or a terminal on the serial port; sleeps
+// the CPU in between.
 fn read_key() {
     loop {
         let sc = keyboard_next()
         if sc < 0 {
+            let typed = serial_key()
+            return typed if typed != 0
             asm!("sti; hlt")      // the timer wakes us at least every 10 ms
             continue
         }

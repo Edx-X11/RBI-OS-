@@ -1,0 +1,72 @@
+// Runs on Linux: what the screen makes of the escape codes terminals use, and of keys from a terminal.
+import "../../kernel/os.rbis"
+
+fn hex6(v) {
+    let digits = "0123456789abcdef"
+    var i = 20
+    while i >= 0 {
+        putc(digits[(v >> i) & 15])
+        i -= 4
+    }
+    return 0
+}
+
+// Feeds a string; prints the text that would be drawn and what each code asked for
+fn feed(s: string) {
+    var i = 0
+    while s[i] != 0 {
+        let k = ansi_feed(s[i])
+        if k >= 0 {
+            putc(k)
+        } else if ansi_action == ANSI_COLOUR {
+            puts("<#")
+            hex6(ansi_fg)
+            puts(">")
+        } else if ansi_action == ANSI_CLEAR {
+            puts("<clear>")
+        } else if ansi_action == ANSI_HOME {
+            puts("<home>")
+        } else if ansi_action == ANSI_CLEAR_LINE {
+            puts("<clear line>")
+        }
+        i += 1
+    }
+    print("")
+    return 0
+}
+
+fn keys(s: string) {
+    var i = 0
+    while s[i] != 0 {
+        let k = serial_translate(s[i])
+        if k == 10 {
+            puts("<enter>")
+        } else if k == 8 {
+            puts("<backspace>")
+        } else if k != 0 {
+            putc(k)
+        }
+        i += 1
+    }
+    print("")
+    return 0
+}
+
+@entry
+fn main() {
+    feed("plain text")
+    feed("\e[31mred\e[0m back")
+    feed("\e[92mbright green\e[39m")
+    feed("\e[38;2;244;114;182mpink")
+    feed("\e[38;5;4mblue")
+    feed("\e[2J\e[Hhome")
+    feed("abc\e[K")
+    feed("\e]0;a title\a after the title")
+    feed("\e[1;35mbold magenta")
+    feed("\e[mreset")
+    keys("help\r")
+    keys("echo hi\r\n")
+    keys("abx\u{7F}d\r")
+    keys("up\e[Aand\e[Bdown\eOP!")
+    return 0
+}

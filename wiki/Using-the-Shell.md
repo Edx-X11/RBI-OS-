@@ -64,8 +64,22 @@ The UK layout is on from the start. These are the keys that differ:
 
 ## The serial port
 
-Everything on screen also goes to COM1 at 38400 baud. In QEMU, `-serial stdio` shows it in the terminal. £ and ¬
-are sent as UTF-8, so they show properly in any modern terminal.
+Everything on screen also goes to COM1 at 38400 baud, 8 bits, no parity, one stop bit. In QEMU, `-serial stdio`
+shows it in the terminal. £ and ¬ are sent as UTF-8, so they show properly in any modern terminal.
+
+The serial port is a full second console:
+
+- **Colours.** Every colour change is sent as a terminal colour code (`ESC [ 38;2;r;g;b m`), so the `[ ok ]` tags,
+  the pink `rbi>` prompt and red errors look the same in a terminal as on the screen. `clear` sends `ESC [ 2J ESC [ H`,
+  which clears the terminal too.
+- **Typing.** The shell reads keys from the serial port as well as the keyboard. Return (CR, or CR LF) runs the line,
+  Backspace (DEL or ^H) rubs out, and arrow and function keys are skipped.
+- **The screen reads the codes too.** Text that reaches the console with colour codes in it (from your own kernel
+  code, say) is drawn in those colours: 30-37 and 90-97 are the 16 E_DX Rose terminal colours, `38;5;n` picks one of
+  them, `38;2;r;g;b` any colour, and `0` or `39` goes back to the normal text colour.
+
+[RB-Term](https://github.com/Edx-X11/-RB-Term) has profiles for this: **RBI Kernel (QEMU)** boots the kernel with its
+serial console in a tab, and **RBI Kernel (serial)** opens a real serial port at 38400 baud.
 
 ## When something goes wrong
 
