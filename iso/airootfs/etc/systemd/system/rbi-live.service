@@ -5,6 +5,8 @@ Before=display-manager.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/chown -R 1000:1000 /home/rbi
+# Plasma only runs desktop launchers that are executable
+ExecStart=/bin/sh -c 'chmod 755 /home/rbi/Desktop/*.desktop'
 ExecStart=/bin/sh -c 'printf "RBI OS live: the live user is ready\\n" > /dev/ttyS0 || true'
 
 [Install]

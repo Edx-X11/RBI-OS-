@@ -116,7 +116,7 @@ def rose_share(img):
 
 try:
     limit = 420 if kvm else 1500
-    check(wait_for("Linux version", limit // 3), "the kernel starts (its messages reach the serial port)")
+    check(wait_for("[    0.", limit // 3), "the kernel starts (its messages reach the serial port)")
     check(wait_for("RBI OS live: the live user is ready", limit), "the live system boots and sets up the live user")
     started = wait_for("RBI OS live: the desktop is starting", limit // 2)
     check(started, "the display manager is running (SDDM, logging the live user in)")
