@@ -1,0 +1,7 @@
+start: used 64 free 0
+freed: used 45 free 19
+reserved: free 18
+first pages: 1 2 4
+after freeing page 2: next is 2
+then 15 more until full; free 0 used 64
+all free again: 64 (page 0 too, once freed by range)

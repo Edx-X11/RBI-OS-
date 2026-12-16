@@ -1,0 +1,51 @@
+// kernel/keyboard.rbis: the PS/2 keyboard. The IRQ reads each scan code into a ring buffer; the shell takes them out. (MIT)
+
+const KBD_DATA = 0x60
+const KBD_STATUS = 0x64
+
+let kbd_ring = reserve(256)
+var kbd_head = 0      // moved by the interrupt
+var kbd_tail = 0      // moved by the reader
+
+fn keyboard_init() {
+    while (inb(KBD_STATUS) & 1) != 0 { inb(KBD_DATA) }   // drop anything left over from the firmware
+    pic_unmask(1)
+    return 0
+}
+
+// IRQ 1: a scan code is waiting.
+fn keyboard_irq() {
+    return 0 if (inb(KBD_STATUS) & 1) == 0
+    let sc = inb(KBD_DATA)
+    let next = (kbd_head + 1) % 256
+    if next != kbd_tail {         // when full, drop the key rather than overwrite unread ones
+        kbd_ring[kbd_head] = sc
+        kbd_head = next
+    }
+    return 0
+}
+
+// The next scan code, or -1 when there's none yet.
+fn keyboard_next() {
+    cli()
+    var sc = -1
+    if kbd_tail != kbd_head {
+        sc = kbd_ring[kbd_tail]
+        kbd_tail = (kbd_tail + 1) % 256
+    }
+    sti()
+    return sc
+}
+
+// Waits for a key that makes a character; sleeps the CPU in between.
+fn read_key() {
+    loop {
+        let sc = keyboard_next()
+        if sc < 0 {
+            asm!("sti; hlt")      // the timer wakes us at least every 10 ms
+            continue
+        }
+        let key = decode_scancode(sc)
+        return key if key != 0
+    }
+}

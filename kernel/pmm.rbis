@@ -1,0 +1,129 @@
+// kernel/pmm.rbis: the physical memory manager. One bit per 4 KiB page: 1 is in use, 0 is free. (MIT)
+
+const PAGE_SIZE = 4096
+const MEMMAP_USABLE = 0
+
+struct Pmm {
+    bitmap: u64,        // where the bitmap is (a virtual address)
+    total_pages: u64,   // pages the bitmap covers
+    used_pages: u64,
+    hint: u64,          // where the next search for a free page starts
+    hhdm: u64           // add to a physical address to reach it
+}
+
+var pmm = Pmm { bitmap: 0, total_pages: 0, used_pages: 0, hint: 1, hhdm: 0 }
+
+fn pmm_used(page) {
+    let bits = pmm.bitmap as *mut u8
+    return (bits[page / 8] >> (page % 8)) & 1
+}
+
+fn pmm_mark(page, used) {
+    let bits = pmm.bitmap as *mut u8
+    if used {
+        bits[page / 8] = bits[page / 8] | (1 << (page % 8))
+    } else {
+        bits[page / 8] = bits[page / 8] & ~(1 << (page % 8))
+    }
+    return 0
+}
+
+// Starts with every page in use; free_range then hands out what's really there.
+fn pmm_setup(total_pages, bitmap: *mut u8) {
+    pmm.bitmap = bitmap as u64
+    pmm.total_pages = total_pages
+    pmm.used_pages = total_pages
+    pmm.hint = 1
+    memset(bitmap, 0xFF, (total_pages + 7) / 8)
+    return 0
+}
+
+// Frees every whole page inside [base, base + length).
+fn pmm_free_range(base, length) {
+    var page = (base + PAGE_SIZE - 1) / PAGE_SIZE
+    var end = (base + length) / PAGE_SIZE
+    if end > pmm.total_pages { end = pmm.total_pages }
+    while page < end {
+        if pmm_used(page) {
+            pmm_mark(page, false)
+            pmm.used_pages -= 1
+        }
+        page += 1
+    }
+    return 0
+}
+
+// Marks every page that touches [base, base + length) as in use.
+fn pmm_reserve_range(base, length) {
+    var page = base / PAGE_SIZE
+    var end = (base + length + PAGE_SIZE - 1) / PAGE_SIZE
+    if end > pmm.total_pages { end = pmm.total_pages }
+    while page < end {
+        if !pmm_used(page) {
+            pmm_mark(page, true)
+            pmm.used_pages += 1
+        }
+        page += 1
+    }
+    return 0
+}
+
+// One free 4 KiB page: its physical address, or 0 when memory is full. Page 0 is never handed out.
+fn pmm_alloc_page() {
+    var page = pmm.hint
+    var looked = 0
+    while looked < pmm.total_pages {
+        if page >= pmm.total_pages { page = 1 }
+        if !pmm_used(page) {
+            pmm_mark(page, true)
+            pmm.used_pages += 1
+            pmm.hint = page + 1
+            return page * PAGE_SIZE
+        }
+        page += 1
+        looked += 1
+    }
+    return 0
+}
+
+fn pmm_free_page(phys) {
+    let page = phys / PAGE_SIZE
+    if page > 0 and page < pmm.total_pages and pmm_used(page) {
+        pmm_mark(page, false)
+        pmm.used_pages -= 1
+        if page < pmm.hint { pmm.hint = page }
+    }
+    return 0
+}
+
+fn pmm_free_pages() { return pmm.total_pages - pmm.used_pages }
+
+// Reads Limine's memory map: sizes the bitmap to the highest usable address, puts the bitmap in the first usable
+// region big enough for it, frees the usable regions, then locks page 0 and the bitmap's own pages.
+fn pmm_init() {
+    pmm.hhdm = hhdm_offset()
+    var highest = 0
+    for i in 0..<memmap_count() {
+        let e = memmap_entry(i)
+        if e.kind == MEMMAP_USABLE and e.base + e.length > highest { highest = e.base + e.length }
+    }
+    let total = highest / PAGE_SIZE
+    let bytes = (total + 7) / 8
+    var bitmap_phys = 0
+    for i in 0..<memmap_count() {
+        let e = memmap_entry(i)
+        if e.kind == MEMMAP_USABLE and e.length >= bytes and e.base >= PAGE_SIZE {
+            bitmap_phys = e.base
+            break
+        }
+    }
+    return false if bitmap_phys == 0
+    pmm_setup(total, (bitmap_phys + pmm.hhdm) as *mut u8)
+    for i in 0..<memmap_count() {
+        let e = memmap_entry(i)
+        pmm_free_range(e.base, e.length) if e.kind == MEMMAP_USABLE
+    }
+    pmm_reserve_range(0, PAGE_SIZE)
+    pmm_reserve_range(bitmap_phys, bytes)
+    return true
+}

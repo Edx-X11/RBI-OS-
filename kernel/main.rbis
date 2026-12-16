@@ -1,0 +1,26 @@
+// kernel/main.rbis: the RBI Kernel starts here. Limine has put the CPU in 64-bit mode with a stack and a screen. (MIT)
+import "os.rbis"
+
+@entry
+fn kmain() {
+    console_init()
+    log(" ok ", ROSE_GREEN, "Serial COM1 and the E_DX Rose screen are up.")
+    if pmm_init() {
+        log(" ok ", ROSE_GREEN, "Memory: {pmm_free_pages() * PAGE_SIZE / 1048576} MiB free, in 4 KiB pages.")
+    } else {
+        log("warn", ROSE_RED, "Limine gave no memory map; page allocation is off.")
+    }
+    interrupts_init()
+    pic_init()
+    log(" ok ", ROSE_GREEN, "Interrupt table loaded; the PIC sends IRQs to vectors 32-47.")
+    pit_init()
+    keyboard_init()
+    sti()
+    log(" ok ", ROSE_GREEN, "Timer at {TICKS_PER_SECOND} Hz and the PS/2 keyboard ({layout_name()} layout) are on.")
+    sleep_ms(20)
+    if ticks == 0 { log("warn", ROSE_RED, "The timer isn't ticking.") }
+    print("")
+    print("Welcome to the RBI Kernel {VERSION}. Type help to see what you can do.")
+    prompt()
+    loop { shell_key(read_key()) }
+}

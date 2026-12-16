@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Boots the RBI Kernel in QEMU and uses it like a person would: types into the rbi> shell through QEMU's monitor
+(sendkey presses real PS/2 keys), reads the answers from the serial port, and saves screenshots of the screen.
+
+usage: qemu_test.py KERNEL.iso bios|uefi OUT_DIR
+
+Every check prints [PASS] or [FAIL]; the exit code is 1 if any failed.
+"""
+import os, re, socket, subprocess, sys, time, zlib, struct
+
+iso, firmware, out = sys.argv[1], sys.argv[2], sys.argv[3]
+os.makedirs(out, exist_ok=True)
+serial = os.path.join(out, "serial.log")
+monitor = os.path.join(out, "monitor.sock")
+for f in (serial, monitor):
+    if os.path.exists(f):
+        os.remove(f)
+
+cmd = ["qemu-system-x86_64", "-M", "q35", "-m", "256M", "-cdrom", iso, "-boot", "d",
+       "-serial", f"file:{serial}", "-display", "none", "-no-reboot",
+       "-monitor", f"unix:{monitor},server,nowait"]
+if firmware == "uefi":
+    for fw in ("/usr/share/ovmf/OVMF.fd", "/usr/share/OVMF/OVMF.fd", "/usr/share/qemu/OVMF.fd"):
+        if os.path.exists(fw):
+            cmd += ["-bios", fw]
+            break
+    else:
+        sys.exit("no OVMF firmware found")
+qemu = subprocess.Popen(cmd)
+failures = 0
+
+
+def log_text():
+    try:
+        with open(serial, "rb") as f:
+            return f.read().decode("utf-8", "replace").replace("\r", "")
+    except FileNotFoundError:
+        return ""
+
+
+def wait_for(text, after=0, timeout=150):
+    """Waits until `text` (a string or regex) shows up in the serial log after position `after`."""
+    end = time.time() + timeout
+    while time.time() < end:
+        log = log_text()
+        found = re.search(text, log[after:]) if isinstance(text, re.Pattern) else (text in log[after:])
+        if found:
+            return log
+        if qemu.poll() is not None:
+            break
+        time.sleep(0.2)
+    return None
+
+
+def check(ok, what):
+    global failures
+    print(("[PASS] " if ok else "[FAIL] ") + what, flush=True)
+    if not ok:
+        failures += 1
+
+
+# QEMU's monitor, over a unix socket
+mon = None
+for _ in range(100):
+    try:
+        mon = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        mon.connect(monitor)
+        break
+    except OSError:
+        time.sleep(0.1)
+
+
+def hmp(line):
+    mon.sendall((line + "\n").encode())
+    data = b""
+    mon.settimeout(10)
+    while not data.endswith(b"(qemu) "):
+        chunk = mon.recv(4096)
+        if not chunk:
+            break
+        data += chunk
+    return data.decode("utf-8", "replace")
+
+
+hmp("info version")  # reads the banner and first prompt
+
+KEYS = {" ": "spc", "\n": "ret", "-": "minus", "=": "equal", ".": "dot", ",": "comma", "/": "slash",
+        ";": "semicolon", "'": "apostrophe", "[": "bracket_left", "]": "bracket_right", "\\": "backslash",
+        "`": "grave_accent", "\b": "backspace"}
+
+
+def press(key):
+    hmp("sendkey " + key)
+    time.sleep(0.06)
+
+
+def type_text(text):
+    for ch in text:
+        if ch.isalpha() and ch.isupper():
+            press("shift-" + ch.lower())
+        elif ch.isalnum():
+            press(ch)
+        else:
+            press(KEYS[ch])
+
+
+def run(command, expect, what, timeout=30):
+    start = len(log_text())
+    type_text(command + "\n")
+    log = wait_for(expect, start, timeout)
+    check(log is not None, what)
+    return log[start:] if log else log_text()[start:]
+
+
+def screenshot(name):
+    """Saves the screen as PNG (QEMU writes PPM; this converts it with nothing but the standard library)."""
+    ppm = os.path.join(out, name + ".ppm")
+    hmp("screendump " + ppm)
+    time.sleep(0.5)
+    with open(ppm, "rb") as f:
+        data = f.read()
+    parts = data.split(b"\n", 3)
+    width, height = map(int, parts[1].split())
+    pixels = parts[3]
+    rows = b"".join(b"\x00" + pixels[y * width * 3:(y + 1) * width * 3] for y in range(height))
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) \
+        + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b"")
+    with open(os.path.join(out, name + ".png"), "wb") as f:
+        f.write(png)
+    os.remove(ppm)
+    return pixels, width, height
+
+
+try:
+    boot = wait_for("rbi> ")
+    check(boot is not None, f"booted to the rbi> prompt on {firmware.upper()}")
+    if boot is None:
+        print(log_text())
+        sys.exit(1)
+    for line in ("Serial COM1 and the E_DX Rose screen are up", "MiB free, in 4 KiB pages",
+                 "Interrupt table loaded", "Timer at 100 Hz"):
+        check(line in boot, "boot log: " + line)
+    check("The timer isn't ticking" not in boot, "the timer ticks")
+
+    pixels, w, h = screenshot(f"{firmware}-boot")
+    rose = bytes([0xF4, 0x72, 0xB6])
+    check(pixels[0:3] == rose, "the E_DX Rose accent bar is at the top of the screen")
+    bg = bytes([0x18, 0x13, 0x1D])
+    check(pixels[(h - 2) * w * 3:(h - 2) * w * 3 + 3] == bg, "the background is E_DX Rose")
+
+    run("help", "reboot       restart the machine", "help lists the commands")
+    run("about", "Part of RBI OS", "about")
+    out_mem = run("mem", re.compile(r"Physical memory: \d+ MiB free of \d+ MiB"), "mem reports memory")
+    m = re.search(r"(\d+) MiB free of (\d+) MiB", out_mem)
+    check(m is not None and 200 <= int(m.group(2)) <= 260 and 0 < int(m.group(1)) <= int(m.group(2)),
+          f"mem matches QEMU's 256 MiB ({m.group(0) if m else 'nothing'})")
+    run("cpuinfo", re.compile(r"Vendor:  \w+"), "cpuinfo reads the CPU's maker")
+
+    first = run("uptime", re.compile(r"\((\d+) ticks"), "uptime")
+    time.sleep(1.5)
+    second = run("uptime", re.compile(r"\((\d+) ticks"), "uptime again")
+    t1 = int(re.search(r"\((\d+) ticks", first).group(1))
+    t2 = int(re.search(r"\((\d+) ticks", second).group(1))
+    check(t2 - t1 >= 100, f"the timer runs at about 100 Hz ({t2 - t1} ticks over 1.5 s or more)")
+
+    run("echo Hello from RBIScript", "\nHello from RBIScript\n", "echo, with capitals through shift")
+    # UK layout: shift+2 is ", shift+3 is £, shift+' is @, the key by enter is #
+    start = len(log_text())
+    type_text("echo ")
+    for key in ("shift-2", "h", "i", "shift-2", "spc", "shift-3", "5", "spc", "shift-apostrophe", "spc", "backslash"):
+        press(key)
+    press("ret")
+    check(wait_for('\n"hi" £5 @ #\n', start, 20) is not None, 'UK keys: shift+2 is ", shift+3 is £, shift+\' is @')
+    run("layout us", "Keyboard layout: US", "switch to the US layout")
+    start = len(log_text())
+    type_text("echo ")
+    for key in ("shift-2", "shift-3", "spc", "shift-apostrophe"):
+        press(key)
+    press("ret")
+    check(wait_for('\n@# "\n', start, 20) is not None, "US keys: shift+2 is @, shift+3 is #")
+    run("layout uk", "Keyboard layout: UK", "back to UK")
+    start = len(log_text())
+    type_text("echo abcX\b\bd\n")
+    check(wait_for("\nabd\n", start, 20) is not None, "backspace")
+    run("dance", "Unknown command: dance", "unknown commands are named")
+    screenshot(f"{firmware}-shell")
+    run("clear", "rbi> ", "clear")
+    screenshot(f"{firmware}-clear")
+finally:
+    qemu.kill()
+    qemu.wait()
+    with open(os.path.join(out, "serial.txt"), "w") as f:
+        f.write(log_text())
+
+print(f"{'All checks passed' if failures == 0 else str(failures) + ' check(s) failed'} on {firmware.upper()}.")
+sys.exit(1 if failures else 0)

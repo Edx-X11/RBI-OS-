@@ -1,0 +1,67 @@
+// kernel/pic.rbis: the two 8259 interrupt controllers, moved out of the CPU's way. (MIT)
+// From power-on they send IRQ 0-7 as vectors 8-15, which are CPU exceptions in 64-bit mode, so they're moved to 32-47.
+
+const PIC1_CMD = 0x20
+const PIC1_DATA = 0x21
+const PIC2_CMD = 0xA0
+const PIC2_DATA = 0xA1
+const PIC_EOI = 0x20
+const IRQ_BASE = 32
+
+fn io_wait() { outb(0x80, 0) }   // a write to an unused port takes long enough for old hardware
+
+fn pic_init() {
+    outb(PIC1_CMD, 0x11)     // start the setup sequence, with a fourth step
+    io_wait()
+    outb(PIC2_CMD, 0x11)
+    io_wait()
+    outb(PIC1_DATA, IRQ_BASE)       // IRQ 0-7  -> vectors 32-39
+    io_wait()
+    outb(PIC2_DATA, IRQ_BASE + 8)   // IRQ 8-15 -> vectors 40-47
+    io_wait()
+    outb(PIC1_DATA, 0x04)    // the second controller hangs off IRQ 2
+    io_wait()
+    outb(PIC2_DATA, 0x02)
+    io_wait()
+    outb(PIC1_DATA, 0x01)    // 8086 mode
+    io_wait()
+    outb(PIC2_DATA, 0x01)
+    io_wait()
+    outb(PIC1_DATA, 0xFF)    // everything masked until a driver asks for its line
+    outb(PIC2_DATA, 0xFF)
+    return 0
+}
+
+// Lets one IRQ line through.
+fn pic_unmask(irq) {
+    if irq < 8 {
+        outb(PIC1_DATA, inb(PIC1_DATA) & ~(1 << irq))
+    } else {
+        outb(PIC2_DATA, inb(PIC2_DATA) & ~(1 << (irq - 8)))
+        outb(PIC1_DATA, inb(PIC1_DATA) & ~(1 << 2))
+    }
+    return 0
+}
+
+// Tells the controllers the IRQ is handled, so they send the next one.
+fn pic_eoi(irq) {
+    if irq >= 8 { outb(PIC2_CMD, PIC_EOI) }
+    outb(PIC1_CMD, PIC_EOI)
+    return 0
+}
+
+// IRQ 7 and 15 can arrive without anything behind them; the in-service register says whether it was real.
+fn pic_spurious(irq) {
+    if irq == 7 {
+        outb(PIC1_CMD, 0x0B)
+        return (inb(PIC1_CMD) & 0x80) == 0
+    }
+    if irq == 15 {
+        outb(PIC2_CMD, 0x0B)
+        if (inb(PIC2_CMD) & 0x80) == 0 {
+            outb(PIC1_CMD, PIC_EOI)   // the first controller did see the cascade
+            return true
+        }
+    }
+    return false
+}

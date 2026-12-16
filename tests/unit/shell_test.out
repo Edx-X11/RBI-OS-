@@ -1,0 +1,48 @@
+rbi> help
+Commands:
+  help         this list
+  about        what the RBI Kernel is
+  mem          physical memory: free and total
+  uptime       time since boot
+  cpuinfo      the processor's maker and model
+  echo TEXT    print TEXT back
+  layout uk|us switch the keyboard layout (now UK)
+  clear        clear the screen
+  reboot       restart the machine
+rbi> about
+RBI Kernel 0.1: a kernel written in RBIScript, booted by Limine on UEFI and BIOS. Part of RBI OS.
+Made by Maddie/Matta (E_DX) for RBIndustries. MIT licence.
+rbi> mem
+Physical memory: 0 MiB free of 1 MiB
+Pages (4 KiB):   255 free, 1 in use, 256 in all
+rbi> uptime
+Up 2m 3s (12345 ticks at 100 Hz)
+rbi> echo hello   world
+hello   world
+rbi>    echo spaced
+spaced
+rbi> layout
+Keyboard layout: UK
+rbi> layout us
+Keyboard layout: US
+rbi> layout dvorak
+layout takes uk or us.
+rbi> layout uk
+Keyboard layout: UK
+rbi> dance
+Unknown command: dance. Type help to see what there is.
+rbi> 
+rbi> helq p  
+Commands:
+  help         this list
+  about        what the RBI Kernel is
+  mem          physical memory: free and total
+  uptime       time since boot
+  cpuinfo      the processor's maker and model
+  echo TEXT    print TEXT back
+  layout uk|us switch the keyboard layout (now UK)
+  clear        clear the screen
+  reboot       restart the machine
+rbi> echo £5¬£ 
+£5¬
+rbi> 

@@ -1,0 +1,34 @@
+// Runs on Linux: the physical memory manager on a made-up machine of 64 pages.
+import "../../kernel/os.rbis"
+
+let bitmap = reserve(64)
+
+@entry
+fn main() {
+    pmm_setup(64, bitmap)
+    print("start: used", pmm.used_pages, "free", pmm_free_pages())
+    pmm_free_range(0x1000, 0x10000)            // pages 1 to 16
+    pmm_free_range(0x20800, 0x4000)            // not page-aligned: pages 33 to 35 are whole
+    print("freed: used", pmm.used_pages, "free", pmm_free_pages())
+    pmm_reserve_range(0, 4096)                 // page 0: already in use
+    pmm_reserve_range(0x3000, 1)               // touches page 3
+    print("reserved: free", pmm_free_pages())
+    let a = pmm_alloc_page()
+    let b = pmm_alloc_page()
+    let c = pmm_alloc_page()
+    print("first pages:", a / 4096, b / 4096, c / 4096)
+    pmm_free_page(b)
+    print("after freeing page {b / 4096}: next is", pmm_alloc_page() / 4096)
+    pmm_free_page(0)                           // page 0 is never handed out or freed
+    pmm_free_page(9999 * 4096)                 // past the end: ignored
+    var got = 0
+    loop {
+        let p = pmm_alloc_page()
+        break if p == 0
+        got += 1
+    }
+    print("then", got, "more until full; free", pmm_free_pages(), "used", pmm.used_pages)
+    pmm_free_range(0, 64 * 4096)
+    print("all free again:", pmm_free_pages(), "(page 0 too, once freed by range)")
+    return 0
+}

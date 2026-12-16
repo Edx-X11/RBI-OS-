@@ -1,0 +1,58 @@
+// Runs on Linux: types lines into the shell and checks what it says. (The screen isn't there on Linux, so
+// everything goes to standard output.)
+import "../../kernel/os.rbis"
+
+let bitmap = reserve(64)
+
+fn type_line(text: string) {
+    var i = 0
+    while text[i] != 0 {
+        shell_key(text[i])
+        i += 1
+    }
+    shell_key(10)
+    return 0
+}
+
+@entry
+fn main() {
+    pmm_setup(256, bitmap)
+    pmm_free_range(0x1000, 255 * 4096)
+    ticks = 12345
+    prompt()
+    type_line("help")
+    type_line("about")
+    type_line("mem")
+    type_line("uptime")
+    type_line("echo hello   world")
+    type_line("   echo spaced")
+    type_line("layout")
+    type_line("layout us")
+    type_line("layout dvorak")
+    type_line("layout uk")
+    type_line("dance")
+    type_line("")
+    // backspace: "helq" then back one, then "p"
+    shell_key(ord("h"))
+    shell_key(ord("e"))
+    shell_key(ord("l"))
+    shell_key(ord("q"))
+    shell_key(8)
+    shell_key(ord("p"))
+    shell_key(ord(" "))
+    shell_key(8)
+    shell_key(10)
+    // £ goes in as UTF-8 and comes back out whole; backspace removes all of it
+    shell_key(ord("e"))
+    shell_key(ord("c"))
+    shell_key(ord("h"))
+    shell_key(ord("o"))
+    shell_key(ord(" "))
+    shell_key(CHAR_POUND)
+    shell_key(ord("5"))
+    shell_key(CHAR_NOT)
+    shell_key(CHAR_POUND)
+    shell_key(8)
+    shell_key(10)
+    return 0
+}

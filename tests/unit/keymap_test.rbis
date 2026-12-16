@@ -1,0 +1,60 @@
+// Runs on Linux: rbis build tests/unit/keymap_test.rbis --target linux --run
+import "../../kernel/os.rbis"
+
+let codes = reserve(64)
+
+fn feed(list_len) {
+    var n = 0
+    var shown = 0
+    for i in 0..<list_len {
+        let key = decode_scancode(codes[i])
+        continue if key == 0
+        if key == CHAR_POUND {
+            puts("£")
+        } else if key == CHAR_NOT {
+            puts("¬")
+        } else if key >= KEY_UP {
+            puts("<{key}>")
+        } else if key == 10 {
+            puts("<enter>")
+        } else {
+            putc(key)
+        }
+    }
+    print("")
+    return 0
+}
+
+fn put_codes(a, b, c, d, e, f) {
+    codes[0] = a
+    codes[1] = b
+    codes[2] = c
+    codes[3] = d
+    codes[4] = e
+    codes[5] = f
+    return 0
+}
+
+@entry
+fn main() {
+    print("layout", layout_name())
+    put_codes(0x23, 0x12, 0x26, 0x26, 0x18, 0x1C)      // h e l l o enter
+    feed(6)
+    put_codes(0x2A, 0x03, 0x04, 0x28, 0xAA, 0x28)      // shift: 2 3 ' (then let go) '
+    feed(6)
+    put_codes(0x2A, 0x2B, 0x29, 0x56, 0xAA, 0x56)      // shift: # ` \ then \ unshifted
+    feed(6)
+    put_codes(0x2B, 0x29, 0x3A, 0x1E, 0x2A, 0x1E)      // # ` capslock a shift+a
+    feed(6)
+    put_codes(0xAA, 0x3A, 0x1E, 0xE0, 0x48, 0xE0)      // let go, caps off, a, up arrow, then an E0 for the next line
+    feed(6)
+    put_codes(0x4B, 0xE0, 0xC8, 0x0E, 0x0F, 0x39)      // left (continuing E0), up released, backspace, tab, space
+    feed(6)
+    set_layout(false)
+    print("layout", layout_name())
+    put_codes(0x2A, 0x03, 0x04, 0x28, 0x2B, 0xAA)      // shift: 2 3 ' \ (US)
+    feed(6)
+    put_codes(0x2B, 0x29, 0x0C, 0x0D, 0x1A, 0x1B)      // \ ` - = [ ]
+    feed(6)
+    return 0
+}

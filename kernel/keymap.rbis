@@ -1,0 +1,90 @@
+// kernel/keymap.rbis: PS/2 scancode set 1 to characters, UK QWERTY (the default) or US. (MIT)
+
+// Keys that aren't characters get codes above 127.
+const KEY_UP = 0x80
+const KEY_DOWN = 0x81
+const KEY_LEFT = 0x82
+const KEY_RIGHT = 0x83
+const KEY_HOME = 0x84
+const KEY_END = 0x85
+const KEY_DEL = 0x86
+
+// Scan codes 0x00 to 0x39. Enter is 10, backspace 8, tab 9, escape 27.
+const UK_NORMAL: list<u8> = [
+    0,  27, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 45, 61, 8,  9,
+    113,119,101,114,116,121,117,105,111,112,91, 93, 10, 0,  97, 115,
+    100,102,103,104,106,107,108,59, 39, 96, 0,  35, 122,120,99, 118,
+    98, 110,109,44, 46, 47, 0,  42, 0,  32
+]
+const UK_SHIFT: list<u8> = [
+    0,  27, 33, 34, 156,36, 37, 94, 38, 42, 40, 41, 95, 43, 8,  9,
+    81, 87, 69, 82, 84, 89, 85, 73, 79, 80, 123,125,10, 0,  65, 83,
+    68, 70, 71, 72, 74, 75, 76, 58, 64, 170,0,  126,90, 88, 67, 86,
+    66, 78, 77, 60, 62, 63, 0,  42, 0,  32
+]
+const US_NORMAL: list<u8> = [
+    0,  27, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 45, 61, 8,  9,
+    113,119,101,114,116,121,117,105,111,112,91, 93, 10, 0,  97, 115,
+    100,102,103,104,106,107,108,59, 39, 96, 0,  92, 122,120,99, 118,
+    98, 110,109,44, 46, 47, 0,  42, 0,  32
+]
+const US_SHIFT: list<u8> = [
+    0,  27, 33, 64, 35, 36, 37, 94, 38, 42, 40, 41, 95, 43, 8,  9,
+    81, 87, 69, 82, 84, 89, 85, 73, 79, 80, 123,125,10, 0,  65, 83,
+    68, 70, 71, 72, 74, 75, 76, 58, 34, 126,0,  124,90, 88, 67, 86,
+    66, 78, 77, 60, 62, 63, 0,  42, 0,  32
+]
+
+var layout_uk = true
+var shift_left = false
+var shift_right = false
+var caps_lock = false
+var e0_prefix = false
+
+fn set_layout(uk) {
+    layout_uk = uk
+    return 0
+}
+
+fn layout_name() { return layout_uk ? "UK" : "US" }
+
+// One scan code in, a character (or KEY_ code) out, or 0 when the code only changes state.
+fn decode_scancode(sc) {
+    if sc == 0xE0 {
+        e0_prefix = true
+        return 0
+    }
+    if e0_prefix {
+        e0_prefix = false
+        return 0 if (sc & 0x80) != 0
+        return match sc {
+            0x48 => KEY_UP,
+            0x50 => KEY_DOWN,
+            0x4B => KEY_LEFT,
+            0x4D => KEY_RIGHT,
+            0x47 => KEY_HOME,
+            0x4F => KEY_END,
+            0x53 => KEY_DEL,
+            0x1C => 10,          // keypad enter
+            _ => 0
+        }
+    }
+    match sc {
+        0x2A => { shift_left = true },
+        0x36 => { shift_right = true },
+        0xAA => { shift_left = false },
+        0xB6 => { shift_right = false },
+        0x3A => { caps_lock = !caps_lock },
+        _ => {}
+    }
+    return 0 if sc == 0x2A or sc == 0x36 or sc == 0x3A
+    return 0 if (sc & 0x80) != 0       // a key let go
+    let shift = shift_left or shift_right
+    if sc == 0x56 { return shift ? 124 : 92 }   // the extra key by left shift on UK keyboards: \ and |
+    return 0 if sc > 0x39
+    let plain = layout_uk ? UK_NORMAL[sc] : US_NORMAL[sc]
+    let letter = plain >= 97 and plain <= 122
+    let shifted = letter ? shift != caps_lock : shift
+    if !shifted { return plain }
+    return layout_uk ? UK_SHIFT[sc] : US_SHIFT[sc]
+}

@@ -1,0 +1,90 @@
+# RBI OS
+
+RBI OS is RBIndustries' operating system. This repo holds two parts of it:
+
+- **`kernel/`: the RBI Kernel**, a kernel written in [RBIScript](https://github.com/Edx-X11/RBIScript) and compiled
+  to machine code by `rbis build`. It boots through Limine on UEFI and BIOS machines. In RBI OS it'll appear in the
+  boot menu as the **RBI Kernel shell**, a built-in diagnostics tool, and it's where RBIScript grows towards
+  running a whole system by itself.
+- **`iso/`** (coming later): the RBI OS distribution, based on CachyOS and Arch, with linux-rbios, the RBiPlaneDE
+  desktop and E_DX's apps.
+
+## The RBI Kernel
+
+```
+power on
+ └─► UEFI or BIOS firmware
+      └─► Limine (Secure Boot ready)
+           └─► the RBI Kernel: E_DX Rose screen, interrupts, timer, keyboard, memory, the rbi> shell
+```
+
+What it does today:
+
+- **Screen**: Limine's framebuffer in E_DX Rose colours, with the RBI Kernel banner, the 8x8 font (with £ and ¬)
+  and a console that scrolls. Everything is copied to the serial port, COM1.
+- **Interrupts**: a 256-entry IDT built by `rbis build`'s `@interrupt` support. CPU exceptions stop the kernel with
+  a clear message (a page fault names the address). The 8259 PIC sends IRQs to vectors 32–47.
+- **Timer**: the PIT at 100 Hz, with `sleep_ms` between ticks.
+- **Keyboard**: PS/2, read in its interrupt into a ring buffer. **UK layout** by default (`"` on 2, `£` on 3, `@`
+  on `'`, `#~` by enter, `\|` by left shift), US available. Shift, caps lock and arrow keys work.
+- **Memory**: a bitmap physical memory manager over Limine's memory map, with 4 KiB pages.
+- **Shell**: `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo`, `layout uk|us`, `clear`, `reboot`.
+
+### Build and run
+
+You need [RBIScript](https://github.com/Edx-X11/RBIScript) (`rbis`), Limine's files, `xorriso`, and QEMU to try it:
+
+```sh
+curl -fL https://github.com/Limine-Bootloader/Limine/releases/latest/download/limine-binary.tar.gz | tar xz
+make -C limine-binary
+sh build.sh --run            # boots in QEMU on BIOS; add --uefi for UEFI firmware
+```
+
+On Arch, the tools are `pacman -S libisoburn qemu-full edk2-ovmf`, and on Debian or Ubuntu `apt install xorriso
+qemu-system-x86 ovmf`. `build/rbi-kernel.iso` also boots from a USB stick on a real PC. `sh build.sh --sign db.key
+db.crt` makes an image for Secure Boot: see RBIScript's
+[Bare Metal and Kernels](https://script.etworks.xyz/bare-metal.html) guide.
+
+### How it's tested
+
+Every push goes through two stages:
+
+1. **Unit tests** (`tests/unit`). The keymaps, the memory manager and the shell are built as ordinary Linux
+   programs (`rbis build --target linux`) and their output is checked line by line. No reboot needed.
+2. **QEMU** (`tests/qemu_test.py`). The image boots on BIOS and on UEFI. The test then types into the shell with
+   real PS/2 key presses (QEMU's `sendkey`) and checks each answer on the serial port. That covers every command,
+   the UK and US layouts, backspace, and the timer really running at 100 Hz. It also takes screenshots and checks
+   the E_DX Rose colours on screen. The screenshots and serial logs are saved with each CI run.
+
+Run the unit tests yourself with `sh tests/run_unit.sh path/to/rbis.jar`.
+
+### Layout
+
+| File | What's in it |
+| --- | --- |
+| `kernel/main.rbis` | `kmain`: brings everything up in order, then runs the shell |
+| `kernel/os.rbis` | imports every part (the tests import this too) |
+| `kernel/console.rbis` | the E_DX Rose screen, banner and scrolling text console |
+| `kernel/font8x8.rbis` | the 8x8 font, ASCII plus £ and ¬ |
+| `kernel/interrupts.rbis` | the `@interrupt` handler and kernel panics |
+| `kernel/pic.rbis`, `kernel/pit.rbis` | the interrupt controllers and the 100 Hz timer |
+| `kernel/keyboard.rbis`, `kernel/keymap.rbis` | the PS/2 keyboard and UK/US layouts |
+| `kernel/pmm.rbis` | the physical memory manager |
+| `kernel/shell.rbis` | the `rbi>` prompt and its commands |
+
+### What's next
+
+Each step boots in QEMU and proves itself with a `[PASS]` check before the next one starts:
+
+1. Our own GDT and TSS, 4-level paging, and an ELF loader running a small Ring 3 program that prints through
+   `syscall` (`[PASS] usermode`)
+2. A kernel heap on the page allocator, so `rbis build` can give the kernel lists and strings
+3. A scheduler with `futex` (`[PASS] sched_futex`), and a RAM disk from a ustar or `.rbicrate` module
+4. PCI, then NVMe reading sector 0 (`[PASS] nvme_read`), then the BSD driver shim
+5. The long road from the RBI OS desktop spec: AF_UNIX sockets and memfd, DRM/KMS (VirtIO-GPU first), and 32-bit
+   compatibility
+
+### Licence
+
+[MIT](LICENSE). Everything here is written for RBI OS. Hardware specifications, OSDev documentation and other
+kernels' source (Linux, the BSDs) are read to understand how hardware behaves; GPL code is never copied in.

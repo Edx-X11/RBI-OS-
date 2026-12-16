@@ -1,0 +1,27 @@
+// kernel/pit.rbis: the timer chip, ticking 100 times a second on IRQ 0. (MIT)
+
+const PIT_HZ = 1193182    // the chip's own clock
+const TICKS_PER_SECOND = 100
+
+var ticks = 0
+
+fn pit_init() {
+    let divisor = PIT_HZ / TICKS_PER_SECOND    // 11931
+    outb(0x43, 0x36)                           // channel 0, low byte then high, square wave
+    outb(0x40, divisor & 0xFF)
+    outb(0x40, (divisor >> 8) & 0xFF)
+    pic_unmask(0)
+    return 0
+}
+
+fn pit_tick() {
+    ticks += 1
+    return 0
+}
+
+// Waits about `ms` milliseconds (to the nearest tick), sleeping between ticks.
+fn sleep_ms(ms) {
+    let until = ticks + (ms + 9) / 10
+    while ticks < until { asm!("sti; hlt") }
+    return 0
+}

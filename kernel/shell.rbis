@@ -1,0 +1,172 @@
+// kernel/shell.rbis: the rbi> prompt and its commands. (MIT)
+
+const LINE_MAX = 120
+let line_buf = reserve(128)
+var line_len = 0
+let word_buf = reserve(32)
+let cpu_regs = reserve(64)
+
+fn prompt() {
+    set_fg(ROSE_PINK)
+    puts("rbi> ")
+    set_fg(ROSE_TEXT)
+    return 0
+}
+
+// Adds a typed key to the line, echoing it. £ and ¬ go in as UTF-8 so they print anywhere.
+fn shell_key(key) {
+    if key == 10 {
+        print("")
+        line_buf[line_len] = 0
+        shell_run(line_buf)
+        line_len = 0
+        prompt()
+        return 0
+    }
+    if key == 8 {
+        return 0 if line_len == 0
+        line_len -= 1
+        if line_len > 0 and (line_buf[line_len] & 0xC0) == 0x80 { line_len -= 1 }   // a whole UTF-8 character
+        putc(8)          // back, blank it, back again: erases on the screen and on serial terminals
+        putc(32)
+        putc(8)
+        return 0
+    }
+    return 0 if key >= KEY_UP and key <= KEY_DEL or key == 9 or key == 27
+    if key == CHAR_POUND or key == CHAR_NOT {
+        return 0 if line_len + 2 > LINE_MAX
+        line_buf[line_len] = 0xC2
+        line_buf[line_len + 1] = key == CHAR_POUND ? 0xA3 : 0xAC
+        line_len += 2
+        puts(key == CHAR_POUND ? "£" : "¬")
+        return 0
+    }
+    return 0 if key < 32 or line_len >= LINE_MAX
+    line_buf[line_len] = key
+    line_len += 1
+    putc(key)
+    return 0
+}
+
+// Splits "word rest" into word_buf and a pointer to rest.
+fn first_word(line: string) {
+    var i = 0
+    while line[i] == 32 { i += 1 }
+    var n = 0
+    while line[i] != 0 and line[i] != 32 and n < 31 {
+        word_buf[n] = line[i]
+        n += 1
+        i += 1
+    }
+    word_buf[n] = 0
+    while line[i] == 32 { i += 1 }
+    return line + i
+}
+
+fn shell_run(line: string) {
+    let rest = first_word(line)
+    match word_buf {
+        "" => {},
+        "help" => cmd_help(),
+        "about" => cmd_about(),
+        "mem" => cmd_mem(),
+        "uptime" => cmd_uptime(),
+        "cpuinfo" => cmd_cpuinfo(),
+        "echo" => print(rest),
+        "layout" => cmd_layout(rest),
+        "clear" => cmd_clear(),
+        "reboot" => cmd_reboot(),
+        other => {
+            set_fg(ROSE_RED)
+            puts("Unknown command: {other}.")
+            set_fg(ROSE_TEXT)
+            print(" Type help to see what there is.")
+        }
+    }
+    return 0
+}
+
+fn cmd_help() {
+    print("Commands:")
+    print("  help         this list")
+    print("  about        what the RBI Kernel is")
+    print("  mem          physical memory: free and total")
+    print("  uptime       time since boot")
+    print("  cpuinfo      the processor's maker and model")
+    print("  echo TEXT    print TEXT back")
+    print("  layout uk|us switch the keyboard layout (now {layout_name()})")
+    print("  clear        clear the screen")
+    print("  reboot       restart the machine")
+    return 0
+}
+
+fn cmd_about() {
+    print("RBI Kernel {VERSION}: a kernel written in RBIScript, booted by Limine on UEFI and BIOS. Part of RBI OS.")
+    print("Made by Maddie/Matta (E_DX) for RBIndustries. MIT licence.")
+    return 0
+}
+
+fn cmd_mem() {
+    let mib = 1024 * 1024
+    let total = pmm.total_pages * PAGE_SIZE
+    let free = pmm_free_pages() * PAGE_SIZE
+    print("Physical memory: {free / mib} MiB free of {total / mib} MiB")
+    print("Pages (4 KiB):   {pmm_free_pages()} free, {pmm.used_pages} in use, {pmm.total_pages} in all")
+    return 0
+}
+
+fn cmd_uptime() {
+    let seconds = ticks / TICKS_PER_SECOND
+    print("Up {seconds / 60}m {seconds % 60}s ({ticks} ticks at {TICKS_PER_SECOND} Hz)")
+    return 0
+}
+
+fn cmd_cpuinfo() {
+    let r = cpu_regs as *mut u32
+    cpuid(0, r)
+    let vendor = (cpu_regs + 16) as *mut u32
+    vendor[0] = r[1]
+    vendor[1] = r[3]
+    vendor[2] = r[2]
+    vendor[3] = 0
+    print("Vendor:  {cpu_regs + 16} (highest leaf {r[0]})")
+    cpuid(0x80000000, r)
+    if r[0] >= 0x80000004 {
+        let brand = (cpu_regs + 16) as *mut u32
+        for leaf in 0..<3 {
+            cpuid(0x80000002 + leaf, r)
+            for k in 0..<4 { brand[leaf * 4 + k] = r[k] }
+        }
+        (cpu_regs + 16 + 48)[0] = 0
+        var start = cpu_regs + 16
+        while start[0] == 32 { start = start + 1 }
+        print("Model:   {start}")
+    }
+    return 0
+}
+
+fn cmd_layout(name: string) {
+    match name {
+        "uk" => set_layout(true),
+        "us" => set_layout(false),
+        "" => {},
+        _ => {
+            print("layout takes uk or us.")
+            return 0
+        }
+    }
+    print("Keyboard layout: {layout_name()}")
+    return 0
+}
+
+fn cmd_clear() {
+    draw_banner()
+    return 0
+}
+
+fn cmd_reboot() {
+    print("Restarting...")
+    while (inb(KBD_STATUS) & 2) != 0 { pause() }
+    outb(KBD_STATUS, 0xFE)        // the keyboard controller can pulse the CPU's reset line
+    halt()
+}

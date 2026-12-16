@@ -1,0 +1,42 @@
+// kernel/interrupts.rbis: where every interrupt and CPU exception lands. (MIT)
+
+@interrupt
+fn on_interrupt(frame: *InterruptFrame) {
+    let v = frame.vector
+    if v < 32 {
+        kernel_panic(frame)
+    } else if v == IRQ_BASE {
+        pit_tick()
+        pic_eoi(0)
+    } else if v == IRQ_BASE + 1 {
+        keyboard_irq()
+        pic_eoi(1)
+    } else if v < IRQ_BASE + 16 {
+        let irq = v - IRQ_BASE
+        pic_eoi(irq) unless pic_spurious(irq)
+    }
+    return 0
+}
+
+// A CPU exception in the kernel: say what and where, on screen and serial, and stop.
+fn kernel_panic(frame: *InterruptFrame) {
+    set_fg(ROSE_RED)
+    print("")
+    print("[KERNEL PANIC] {exception_name(frame.vector)} (vector {frame.vector}, error code {frame.error_code})")
+    puts("  at rip ")
+    put_hex(frame.rip)
+    if frame.vector == 14 {
+        puts(", reading or writing ")
+        put_hex(read_cr2())
+    }
+    print("")
+    puts("  rax ")
+    put_hex(frame.rax)
+    puts("  rsp ")
+    put_hex(frame.rsp)
+    puts("  rflags ")
+    put_hex(frame.rflags)
+    print("")
+    print("RBI Kernel has stopped. Restart the machine.")
+    halt()
+}
