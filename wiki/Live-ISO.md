@@ -4,6 +4,8 @@
 RB-Term, RB-Files, RBIScript, EDX Quill, RBI Crate, E_DX Rose, the RBI Kernel image and Firefox, all from the
 [RBI packages](https://packages.etworks.xyz/), on Arch Linux.
 
+![RBI OS live, booted in QEMU by CI](https://raw.githubusercontent.com/Edx-X11/RBI-OS-/main/docs/screenshot-live.png)
+
 It's a **preview**. It runs Arch's own kernel and repositories; linux-rbios, CachyOS's repositories, the Software
 Hub and the Calamares installer come later (see [[RBI OS Distribution|RBI-OS-Distribution]]).
 

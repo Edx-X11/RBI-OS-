@@ -19,6 +19,10 @@ RBI OS is RBIndustries' operating system. This repo holds two parts of it:
 
 ## RBI OS live
 
+![RBI OS live: the RBiPlaneDE desktop with Install RBI OS, RB-Term, RB-Files and Firefox on the taskbar](docs/screenshot-live.png)
+
+<sub>Taken by CI, booting the ISO in QEMU on UEFI.</sub>
+
 A live ISO: boot it from a USB stick or in a virtual machine and you're straight into KDE Plasma, dressed in
 RBiPlaneDE, with RB-Term, RB-Files, RBIScript, EDX Quill, RBI Crate, Firefox, and **Install RBI OS** on the desktop.
 That runs [E_DX's install script](https://github.com/Edx-X11/E_DX-s-Arch-install-Script), which installs Arch Linux
