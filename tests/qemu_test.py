@@ -112,6 +112,28 @@ def run(command, expect, what, timeout=30):
     return log[start:] if log else log_text()[start:]
 
 
+def png_bytes(pixels, width, height):
+    rows = b"".join(b"\x00" + pixels[y * width * 3:(y + 1) * width * 3] for y in range(height))
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) \
+        + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+
+
+def print_small(pixels, width, height, name):
+    """Prints a half-size copy as base64, so the screen can be seen from the CI log alone."""
+    import base64
+    w2, h2 = width // 2, height // 2
+    small = bytearray()
+    for y in range(h2):
+        row = pixels[(y * 2) * width * 3:(y * 2 + 1) * width * 3]
+        for x in range(w2):
+            small += row[x * 6:x * 6 + 3]
+    print(f"SCREENSHOT {name} {w2}x{h2} " + base64.b64encode(png_bytes(bytes(small), w2, h2)).decode(), flush=True)
+
+
 def screenshot(name):
     """Saves the screen as PNG (QEMU writes PPM; this converts it with nothing but the standard library)."""
     ppm = os.path.join(out, name + ".ppm")
@@ -122,15 +144,8 @@ def screenshot(name):
     parts = data.split(b"\n", 3)
     width, height = map(int, parts[1].split())
     pixels = parts[3]
-    rows = b"".join(b"\x00" + pixels[y * width * 3:(y + 1) * width * 3] for y in range(height))
-
-    def chunk(kind, body):
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
-
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) \
-        + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b"")
     with open(os.path.join(out, name + ".png"), "wb") as f:
-        f.write(png)
+        f.write(png_bytes(pixels, width, height))
     os.remove(ppm)
     return pixels, width, height
 
@@ -187,7 +202,7 @@ try:
     type_text("echo abcX\b\bd\n")
     check(wait_for("\nabd\n", start, 20) is not None, "backspace")
     run("dance", "Unknown command: dance", "unknown commands are named")
-    screenshot(f"{firmware}-shell")
+    print_small(*screenshot(f"{firmware}-shell"), f"{firmware}-shell")
     run("clear", "rbi> ", "clear")
     screenshot(f"{firmware}-clear")
 finally:
