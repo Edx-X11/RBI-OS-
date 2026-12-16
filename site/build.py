@@ -40,7 +40,9 @@ GUIDE = [  # (wiki file, page, nav title, description, group)
     ("Secure-Boot.md", "secure-boot.html", "Secure Boot",
      "Sign the RBI Kernel image for PCs with Secure Boot on: hash-pinned kernel and config, a signed Limine.", "The RBI Kernel"),
     ("RBI-OS-Distribution.md", "distribution.html", "RBI OS distribution",
-     "The planned CachyOS-based desktop OS: linux-rbios, RBiPlaneDE, the Software Hub, and how RBIScript fits in.", "Project"),
+     "The desktop OS: what's in RBI OS live today, what comes later (linux-rbios, CachyOS, the Software Hub), and how RBIScript fits in.", "Project"),
+    ("Live-ISO.md", "live.html", "RBI OS live",
+     "The live ISO: KDE Plasma with RBiPlaneDE, RB-Term and RB-Files. Try it, install it, and how it's built and tested.", "Project"),
     ("Roadmap.md", "roadmap.html", "Roadmap",
      "What's done and what's next for the RBI Kernel and RBI OS, one tested step at a time.", "Project"),
     ("FAQ.md", "faq.html", "FAQ",
@@ -346,8 +348,9 @@ def home(rel: dict | None, shots: dict, serial: str | None) -> str:
 <section class="band" aria-labelledby="os">
   <h2 id="os">And RBI OS</h2>
   <p class="lede">RBI OS is the desktop operating system this kernel belongs to: CachyOS and Arch underneath,
-  linux-rbios, the RBiPlaneDE desktop and E_DX's apps. It's planned, not started; its boot menu will offer the RBI
-  Kernel as a diagnostics tool. <a href="distribution.html">The plan</a>.</p>
+  the RBiPlaneDE desktop and E_DX's apps. <strong>RBI OS live</strong>, a preview ISO, already boots KDE Plasma with
+  RBiPlaneDE, RB-Term and RB-Files and installs it with E_DX's install script; linux-rbios and CachyOS come later.
+  <a href="live.html">RBI OS live</a> · <a href="distribution.html">The plan</a>.</p>
 </section>
 
 <section class="band end" aria-labelledby="next">
