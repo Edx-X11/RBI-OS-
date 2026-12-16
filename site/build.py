@@ -157,7 +157,7 @@ def esc(s: str) -> str:
 
 def jsonld(rel: dict | None) -> str:
     data = {
-        "@context": "https://schema.org", "@type": "SoftwareApplication", "@id": SITE_URL + "#kernel",
+        "@context": "https://schema.org", "@type": "SoftwareApplication", "@id": SITE_URL + "#app",
         "name": "RBI Kernel", "alternateName": ["RBI OS kernel", "RBI Kernel shell"],
         "description": "A kernel written in RBIScript and booted by Limine on UEFI and BIOS: an E_DX Rose screen, "
                        "interrupts, a timer, a UK keyboard, a page allocator and the rbi> shell.",
