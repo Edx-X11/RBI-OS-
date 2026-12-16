@@ -38,9 +38,6 @@ jobs:
           [ -n "$series" ] || { echo "VERSION is empty"; exit 1; }
           version="$series.${GITHUB_RUN_NUMBER}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          # the kernel says its own version in `about` and at boot
-          sed -i "s/^const VERSION = \".*\"/const VERSION = \"$version\"/" kernel/os.rbis
-          grep -q "const VERSION = \"$version\"" kernel/os.rbis
           echo "Releasing $version"
 
       - name: Get rbis (RBIScript)
@@ -50,7 +47,13 @@ jobs:
       - name: Get QEMU, OVMF, xorriso and Limine
         run: sh tools/get-boot-tools.sh
       - name: Build
-        run: RBIS="java -jar /tmp/rbis.jar" LIMINE_DIR=/tmp/limine-binary sh build.sh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # the kernel says its own version in `about` and at boot (after the unit tests, which expect the series)
+          sed -i "s/^const VERSION = \".*\"/const VERSION = \"$VERSION\"/" kernel/os.rbis
+          grep -q "const VERSION = \"$VERSION\"" kernel/os.rbis
+          RBIS="java -jar /tmp/rbis.jar" LIMINE_DIR=/tmp/limine-binary sh build.sh
       - name: Boot on BIOS and UEFI and use the shell
         run: |
           python3 tests/qemu_test.py build/rbi-kernel.iso bios build/test-bios
