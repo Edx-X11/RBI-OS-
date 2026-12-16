@@ -1,0 +1,46 @@
+# Testing
+
+Every push runs two kinds of test (`.github/workflows/ci.yml`).
+
+## Unit tests: the kernel's logic on Linux
+
+`tests/unit/*_test.rbis` import the whole kernel (`kernel/os.rbis`) and are built with `rbis build --target
+linux`, so they run as ordinary programs. Each prints what it does, and `tests/run_unit.sh` compares that with the
+`.out` file next to it.
+
+| Test | What it checks |
+|---|---|
+| `keymap_test` | scan codes to characters: both layouts, shift, caps lock, £ and ¬, the UK-only keys, arrows |
+| `pmm_test` | the page allocator on a made-up 64-page machine: freeing ranges, reserving, allocating, running out |
+| `shell_test` | every command's output, unknown commands, extra spaces, backspace, £ in a line |
+
+```sh
+sh tests/run_unit.sh path/to/rbis.jar
+```
+
+## QEMU tests: the real thing, booted
+
+`tests/qemu_test.py` boots `build/rbi-kernel.iso` in QEMU, once with BIOS firmware and once with UEFI (OVMF), and
+uses the kernel as a person would. It presses real PS/2 keys through QEMU's monitor (`sendkey`) and reads the
+answers from the serial port. It checks:
+
+- the boot messages, and that the timer really ticks (about 100 ticks in a second and a half)
+- the screen: a screenshot's top row is the E_DX Rose accent colour, and its background is E_DX Rose
+- every command: `help`, `about`, `mem` (it should report close to QEMU's 256 MiB), `cpuinfo`, `uptime`, `echo`,
+  `layout`, `clear`, and an unknown command
+- the keyboard: capitals through Shift; on UK, Shift+2 is `"`, Shift+3 is `£` and Shift+' is `@`; on US, Shift+2 is
+  `@`; backspace
+
+Each check prints `[PASS]` or `[FAIL]`. The full serial session and a small screenshot go in the CI log, and
+full-size screenshots and the serial log are saved with each run.
+
+```sh
+python3 tests/qemu_test.py build/rbi-kernel.iso bios build/test-bios
+python3 tests/qemu_test.py build/rbi-kernel.iso uefi build/test-uefi
+```
+
+## The compiler's own tests
+
+The RBI Kernel leans on `rbis build`, which RBIScript tests separately. Its CI checks that whole programs match
+GNU `as` byte for byte, and boots kernels that catch a breakpoint and a page fault. It also boots a Secure Boot
+signed image, and checks that an image whose kernel changed after signing is refused.

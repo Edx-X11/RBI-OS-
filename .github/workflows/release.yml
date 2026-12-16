@@ -1,0 +1,90 @@
+name: Release
+
+# Every change to the kernel on main becomes a release, once it has passed the same tests as CI: the bootable
+# rbi-kernel.iso, the kernel ELF, and SHA256SUMS. Versions are <series>.<build>; the series is in VERSION.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'kernel/**'
+      - 'tests/**'
+      - 'build.sh'
+      - 'VERSION'
+      - 'tools/**'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Work out the version
+        id: version
+        run: |
+          series=$(tr -d ' \n' < VERSION)
+          [ -n "$series" ] || { echo "VERSION is empty"; exit 1; }
+          version="$series.${GITHUB_RUN_NUMBER}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # the kernel says its own version in `about` and at boot
+          sed -i "s/^const VERSION = \".*\"/const VERSION = \"$version\"/" kernel/os.rbis
+          grep -q "const VERSION = \"$version\"" kernel/os.rbis
+          echo "Releasing $version"
+
+      - name: Get rbis (RBIScript)
+        run: sh tools/get-rbis.sh /tmp/rbis.jar
+      - name: Unit tests
+        run: sh tests/run_unit.sh /tmp/rbis.jar
+      - name: Get QEMU, OVMF, xorriso and Limine
+        run: sh tools/get-boot-tools.sh
+      - name: Build
+        run: RBIS="java -jar /tmp/rbis.jar" LIMINE_DIR=/tmp/limine-binary sh build.sh
+      - name: Boot on BIOS and UEFI and use the shell
+        run: |
+          python3 tests/qemu_test.py build/rbi-kernel.iso bios build/test-bios
+          python3 tests/qemu_test.py build/rbi-kernel.iso uefi build/test-uefi
+          grep -q "Welcome to the RBI Kernel ${{ steps.version.outputs.version }}" build/test-bios/serial.txt
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp build/rbi-kernel.iso build/rbi-kernel.elf dist/
+          (cd dist && sha256sum rbi-kernel.iso rbi-kernel.elf > SHA256SUMS)
+          cat > notes.md <<NOTES
+          The RBI Kernel $VERSION, a kernel written in RBIScript, booted by Limine on UEFI and BIOS.
+
+          **Download** \`rbi-kernel.iso\` and boot it in a virtual machine:
+
+          \`\`\`sh
+          qemu-system-x86_64 -M q35 -m 256M -cdrom rbi-kernel.iso -serial stdio
+          \`\`\`
+
+          Add \`-bios /usr/share/ovmf/OVMF.fd\` (or your system's OVMF) for UEFI. More in [Getting Started](https://os.etworks.xyz/getting-started.html).
+
+          Before publishing, this release was booted on BIOS and on UEFI in QEMU, and a test typed into its shell and checked every command, both keyboard layouts and the timer.
+
+          | File | What it is |
+          |---|---|
+          | \`rbi-kernel.iso\` | the bootable image (UEFI and BIOS) |
+          | \`rbi-kernel.elf\` | the kernel itself, for Limine |
+          | \`SHA256SUMS\` | checksums for both |
+
+          Built from ${GITHUB_SHA::7}.
+          NOTES
+          gh release create "v$VERSION" dist/rbi-kernel.iso dist/rbi-kernel.elf dist/SHA256SUMS \
+            --title "RBI Kernel $VERSION" --notes-file notes.md --target "$GITHUB_SHA"

@@ -1,5 +1,11 @@
 # RBI OS
 
+[![Build and boot](https://github.com/Edx-X11/RBI-OS-/actions/workflows/ci.yml/badge.svg)](https://github.com/Edx-X11/RBI-OS-/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Edx-X11/RBI-OS-?label=release&color=f472b6)](https://github.com/Edx-X11/RBI-OS-/releases/latest)
+[![MIT](https://img.shields.io/badge/licence-MIT-c084fc)](LICENSE)
+
+**[os.etworks.xyz](https://os.etworks.xyz/)** · [Wiki](https://github.com/Edx-X11/RBI-OS-/wiki) · [Releases](https://github.com/Edx-X11/RBI-OS-/releases) · written in [RBIScript](https://script.etworks.xyz/)
+
 RBI OS is RBIndustries' operating system. This repo holds two parts of it:
 
 - **`kernel/`: the RBI Kernel**, a kernel written in [RBIScript](https://github.com/Edx-X11/RBIScript) and compiled
@@ -30,6 +36,17 @@ What it does today:
 - **Memory**: a bitmap physical memory manager over Limine's memory map, with 4 KiB pages.
 - **Shell**: `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo`, `layout uk|us`, `clear`, `reboot`.
 
+### Try it
+
+Download `rbi-kernel.iso` from the [latest release](https://github.com/Edx-X11/RBI-OS-/releases/latest) and boot it:
+
+```sh
+qemu-system-x86_64 -M q35 -m 256M -cdrom rbi-kernel.iso -serial stdio
+```
+
+Add `-bios /usr/share/ovmf/OVMF.fd` (or your system's OVMF) for UEFI. [Getting Started](https://os.etworks.xyz/getting-started.html)
+has VirtualBox, VMware and every OS.
+
 ### Build and run
 
 You need [RBIScript](https://github.com/Edx-X11/RBIScript) (`rbis`), Limine's files, `xorriso`, and QEMU to try it:
@@ -41,7 +58,8 @@ sh build.sh --run            # boots in QEMU on BIOS; add --uefi for UEFI firmwa
 ```
 
 On Arch, the tools are `pacman -S libisoburn qemu-full edk2-ovmf`, and on Debian or Ubuntu `apt install xorriso
-qemu-system-x86 ovmf`. `build/rbi-kernel.iso` also boots from a USB stick on a real PC. `sh build.sh --sign db.key
+qemu-system-x86 ovmf`. `build/rbi-kernel.iso` is a hybrid image made to boot from a USB stick too; it's tested in
+virtual machines so far. `sh build.sh --sign db.key
 db.crt` makes an image for Secure Boot: see RBIScript's
 [Bare Metal and Kernels](https://script.etworks.xyz/bare-metal.html) guide.
 
@@ -57,6 +75,13 @@ Every push goes through two stages:
    the E_DX Rose colours on screen. The screenshots and serial logs are saved with each CI run.
 
 Run the unit tests yourself with `sh tests/run_unit.sh path/to/rbis.jar`.
+
+### Documentation
+
+The guide is on [os.etworks.xyz](https://os.etworks.xyz/) and in the [wiki](https://github.com/Edx-X11/RBI-OS-/wiki), from the
+same files in `wiki/`: getting started, using the shell, how it works, writing kernel code, testing, Secure Boot,
+the RBI OS distribution plan and the roadmap. Every push to `main` that changes the kernel makes a release, after
+booting it on BIOS and UEFI.
 
 ### Layout
 

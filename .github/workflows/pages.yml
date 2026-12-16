@@ -1,0 +1,88 @@
+name: Pages
+
+# Builds os.etworks.xyz from wiki/ (the guide), site/ and the kernel itself: the build boots the RBI Kernel in QEMU
+# and puts that run's screenshots and serial output on the home page. Runs after every release too, so the download
+# button names the newest version.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'wiki/**'
+      - 'kernel/**'
+      - '.github/workflows/pages.yml'
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Boot the kernel for the home page's screenshots
+        run: |
+          sh tools/get-rbis.sh /tmp/rbis.jar
+          sh tools/get-boot-tools.sh
+          RBIS="java -jar /tmp/rbis.jar" LIMINE_DIR=/tmp/limine-binary sh build.sh
+          python3 tests/qemu_test.py build/rbi-kernel.iso bios build/test-bios
+
+      # After a release, ask for it by its tag: GitHub's "latest" answer can lag a minute behind.
+      - name: Look up the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN: ${{ github.event.workflow_run.run_number }}
+        run: |
+          tag=""
+          [ -n "$RELEASE_RUN" ] && tag="v$(tr -d ' \n' < VERSION).$RELEASE_RUN"
+          for attempt in 1 2 3 4 5 6; do
+            if [ -n "$tag" ] && gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" > /tmp/release.json 2>/dev/null; then
+              echo "Using $tag"; exit 0
+            fi
+            [ -z "$tag" ] && break
+            echo "Release $tag isn't visible yet; waiting ($attempt)"; sleep 10
+          done
+          gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > /tmp/release.json 2>/dev/null || echo '{}' > /tmp/release.json
+          echo "Using: $(python3 -c 'import json; print(json.load(open("/tmp/release.json")).get("tag_name", "no release yet"))')"
+
+      - name: Build the site
+        run: |
+          pip install --quiet markdown==3.7
+          python site/build.py --release /tmp/release.json --boot build/test-bios/bios-boot.png \
+            --shell build/test-bios/bios-shell.png --serial build/test-bios/serial.txt --out _site
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

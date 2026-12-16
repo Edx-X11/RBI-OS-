@@ -1,0 +1,102 @@
+# How It Works
+
+The RBI Kernel is about 900 lines of RBIScript in `kernel/`, comments included. `rbis build` compiles it to x86-64 machine code. The
+code is identical, byte for byte, to what GNU `as` makes from the same assembly. This page follows the kernel from
+power-on to the prompt.
+
+## 1. Starting up
+
+```text
+power on
+ └─► UEFI or BIOS firmware
+      └─► Limine: 64-bit mode, paging, a stack, the screen, the memory map
+           └─► _start (written by rbis build): sets up COM1, calls kmain
+                └─► kmain (kernel/main.rbis)
+```
+
+Limine reads `boot/kernel.elf` from the image and checks it against the BLAKE2b hash in `limine.conf`. It loads the
+kernel at `0xffffffff80000000` and jumps to `_start` with the CPU already in 64-bit mode. On the way it answers the
+requests the kernel left in its data:
+
+- the framebuffer (`framebuffer()`)
+- the memory map (`memmap_count()`, `memmap_entry(i)`)
+- where all physical memory is mapped (`hhdm_offset()`)
+
+`kmain` then brings everything up in order:
+
+```rbis-fragment
+console_init()        // the screen, the banner, and putc drawing there
+pmm_init()            // the page allocator, from Limine's memory map
+interrupts_init()     // the interrupt table: every vector to on_interrupt
+pic_init()            // IRQs moved to vectors 32-47, all masked
+pit_init()            // the timer at 100 Hz (unmasks IRQ 0)
+keyboard_init()       // empties the keyboard's buffer, unmasks IRQ 1
+sti()                 // interrupts on
+loop { shell_key(read_key()) }
+```
+
+## 2. The screen (`console.rbis`, `font8x8.rbis`)
+
+`Screen` is a struct holding the framebuffer's address, size and pitch, with methods to fill rectangles, draw a
+glyph from the 8x8 font, write text and scroll. Pixels are 32-bit `0xRRGGBB` in E_DX Rose colours.
+
+The console keeps a column and row. `console_init` sets the prelude's `text_hook` to `console_putc`, so everything
+the kernel prints (`print`, `puts`, the shell's echo) is drawn there and also sent to COM1. £ and ¬ arrive as two
+UTF-8 bytes; the console waits for the second byte and draws the right glyph. When the text reaches the bottom, it
+copies the screen up one line.
+
+## 3. Interrupts (`interrupts.rbis`, `pic.rbis`, `pit.rbis`)
+
+`on_interrupt` is the kernel's one `@interrupt` function. `rbis build` writes 256 small entry stubs, one per
+vector. Each pushes its vector number (and a 0 where the CPU pushes no error code), saves every register, calls
+`on_interrupt` with an `InterruptFrame`, then restores everything and returns with `iretq`.
+
+| Vectors | What they are | What happens |
+|---|---|---|
+| 0-31 | CPU exceptions (divide by zero, page fault...) | `kernel_panic`: the name, `rip`, the faulting address, then stop |
+| 32 | IRQ 0, the timer | `ticks += 1` |
+| 33 | IRQ 1, the keyboard | the scan code goes into the ring buffer |
+| 34-47 | the other IRQs | acknowledged (and checked for spurious IRQ 7 and 15) |
+
+The two 8259 PICs start out sending IRQs as vectors 8-15, which in 64-bit mode are CPU exceptions, so `pic_init`
+moves them to 32-47 and masks every line. Each driver unmasks its own line. The PIT is set to divide its 1.193 MHz
+clock by 11931, about 100 ticks a second.
+
+## 4. The keyboard (`keyboard.rbis`, `keymap.rbis`)
+
+The interrupt only reads the scan code from port 0x60 into a 256-byte ring buffer. The shell takes codes out
+(with interrupts off for that moment) and turns them into characters with `decode_scancode`, which tracks Shift,
+Caps Lock and the `0xE0` prefix of the arrow keys. The layouts are tables of scan code to character, `UK_NORMAL`,
+`UK_SHIFT`, `US_NORMAL` and `US_SHIFT`.
+
+When there's no key, the shell runs `sti; hlt`: the CPU sleeps until the next interrupt, which is at most 10 ms
+away because of the timer.
+
+## 5. Memory (`pmm.rbis`)
+
+The physical memory manager keeps one bit per 4 KiB page: 1 for in use, 0 for free.
+
+1. Find the highest usable address in Limine's memory map. That sets how many pages the bitmap covers.
+2. Put the bitmap in the first usable region big enough for it, reached through Limine's map of all physical memory
+   (`physical address + hhdm_offset()`).
+3. Mark every page in use, then free the usable regions' whole pages.
+4. Lock page 0 (so a null pointer is never a valid page) and the bitmap's own pages.
+
+`pmm_alloc_page()` hands out the next free page and `pmm_free_page()` takes it back. Nothing uses them yet; they're
+ready for page tables and a kernel heap.
+
+## 6. The shell (`shell.rbis`)
+
+`shell_key` adds each key to a 128-byte line buffer and echoes it. Enter runs the line: `first_word` splits off the
+command, and a `match` on its text picks the command. Each command is an ordinary function, `cmd_mem`,
+`cmd_cpuinfo` and so on.
+
+## The rules of kernel code
+
+The RBI Kernel uses the bare-metal subset of RBIScript (the
+[Bare Metal and Kernels](https://script.etworks.xyz/bare-metal.html) guide has it all):
+
+- There's no heap yet. Buffers are `reserve(n)` at the top of a file, and tables are `const` lists.
+- Structs are passed by reference, so a method changing `self.x` changes the caller's struct.
+- A `"{x}"` string used as a value is built in a buffer that belongs to that line, so use it before that line runs
+  again.

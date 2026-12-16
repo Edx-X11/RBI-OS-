@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # rbis build is on this RBIScript branch until it's released; then this becomes a release download.
-  RBIS_REF: bare-metal-2
-
 jobs:
   kernel:
     name: RBI Kernel (unit tests, then QEMU on BIOS and UEFI)
@@ -24,18 +20,11 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Get rbis (RBIScript)
-        run: |
-          git clone -q --depth 1 --branch "$RBIS_REF" https://github.com/Edx-X11/RBIScript /tmp/RBIScript
-          mvn -B -ntp -q -DskipTests -f /tmp/RBIScript/pom.xml package
-          cp /tmp/RBIScript/target/rbis.jar /tmp/rbis.jar
+        run: sh tools/get-rbis.sh /tmp/rbis.jar
       - name: Unit tests (the kernel's logic, run as Linux programs)
         run: sh tests/run_unit.sh /tmp/rbis.jar
       - name: Get QEMU, OVMF, xorriso and Limine
-        run: |
-          sudo apt-get update -qq > /dev/null
-          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils xorriso ovmf > /dev/null
-          curl -fsSL https://github.com/Limine-Bootloader/Limine/releases/latest/download/limine-binary.tar.gz | tar xz -C /tmp
-          make -s -C /tmp/limine-binary
+        run: sh tools/get-boot-tools.sh
       - name: Build the kernel and its bootable image
         run: RBIS="java -jar /tmp/rbis.jar" LIMINE_DIR=/tmp/limine-binary sh build.sh --asm
       - name: Boot on BIOS and use the shell
@@ -43,6 +32,11 @@ jobs:
       - name: Boot on UEFI and use the shell
         if: always()
         run: python3 tests/qemu_test.py build/rbi-kernel.iso uefi build/test-uefi
+      - name: Build the website (no deploy)
+        run: |
+          pip install --quiet markdown==3.7
+          python3 site/build.py --boot build/test-bios/bios-boot.png --shell build/test-bios/bios-shell.png --serial build/test-bios/serial.txt --out /tmp/_site
+          test -s /tmp/_site/index.html && test -s /tmp/_site/shell.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

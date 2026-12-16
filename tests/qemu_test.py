@@ -210,6 +210,9 @@ finally:
     qemu.wait()
     with open(os.path.join(out, "serial.txt"), "w") as f:
         f.write(log_text())
+    print(f"--- the serial port, {firmware.upper()} ---")
+    print(log_text())
+    print("--- end of the serial port ---")
 
 print(f"{'All checks passed' if failures == 0 else str(failures) + ' check(s) failed'} on {firmware.upper()}.")
 sys.exit(1 if failures else 0)

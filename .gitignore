@@ -3,3 +3,4 @@ limine-binary/
 *.iso
 *.elf
 *.s
+tests/unit/*_test

@@ -1,0 +1,35 @@
+# FAQ
+
+**Is RBI OS something I can install?**
+Not yet. The distribution is planned. What's here today is the RBI Kernel, which you can boot and try in a virtual
+machine. It doesn't install anything or touch your disks.
+
+**What's the difference between RBI OS and the RBI Kernel?**
+RBI OS is the whole desktop operating system, built on CachyOS with linux-rbios as its kernel. The RBI Kernel is a
+separate, much smaller kernel written in RBIScript. RBI OS will include it as a diagnostics tool in its boot menu.
+
+**Why write a kernel in a scripting language?**
+RBIScript has a second life as a systems language: `rbis build` compiles a subset of it (numbers, pointers, structs,
+`match`, inline assembly, interrupts) straight to machine code, with no runtime underneath. The RBI Kernel is where
+that gets tested for real.
+
+**Does it run on real hardware?**
+It's built to, as an image that boots from a USB stick on UEFI and BIOS PCs, but so far it's only tested in virtual
+machines. It needs a PS/2 keyboard, or USB legacy support in the firmware.
+
+**Can it run Linux or Windows programs?**
+No. It has no user programs, files or drivers beyond the keyboard, timer and screen yet. Running other systems'
+programs is on the long road in the [[Roadmap]].
+
+**Does it use Linux's code?**
+No. The RBI Kernel is MIT licensed and written fresh. Linux, the BSDs and the OSDev wiki are read to understand
+hardware, but GPL code is never copied in.
+
+**The screen stays black, or the keyboard does nothing.**
+The kernel needs a 32-bit framebuffer: QEMU, VirtualBox and most PCs give one. Without it, everything still goes to
+the serial port (`-serial stdio` in QEMU). For the keyboard, click into the QEMU window first; on a real PC, turn on
+"USB legacy support" in the firmware.
+
+**Where do I report a problem?**
+[Open an issue](https://github.com/Edx-X11/RBI-OS-/issues) with what you did and what the screen or serial port
+showed.
