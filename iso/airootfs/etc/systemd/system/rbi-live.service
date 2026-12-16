@@ -1,0 +1,11 @@
+[Unit]
+Description=RBI OS live: get the live user's home ready
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/chown -R 1000:1000 /home/rbi
+ExecStart=/bin/sh -c 'printf "RBI OS live: the live user is ready\\n" > /dev/ttyS0 || true'
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+#!/bin/bash
+# RBI OS live: "Install RBI OS". Runs E_DX's Arch install script (the one this ISO carries, or the
+# newest if there's internet), which installs Arch Linux with KDE Plasma and adds the RBI package
+# repository with RBiPlaneDE, RB-Term, RB-Files and the RBI apps.
+rose=$'\e[38;2;231;163;173m'; dim=$'\e[2m'; off=$'\e[0m'
+printf '%s\n' "${rose}Install RBI OS${off}" ""
+printf '%s\n' "This runs E_DX's install script. It WIPES the disk you choose (it asks first)." \
+              "It needs a UEFI machine and an internet connection." ""
+read -r -p "Carry on? [y/N] " yn
+[[ "$yn" == [yY]* ]] || exit 0
+dir=/opt/edx-install
+if ping -c1 -W3 github.com >/dev/null 2>&1; then
+  printf '%s\n' "${dim}Getting the newest install script...${off}"
+  rm -rf /tmp/edx-install
+  git clone -q --depth 1 https://github.com/Edx-X11/E_DX-s-Arch-install-Script /tmp/edx-install && dir=/tmp/edx-install
+fi
+cd "$dir" && exec sudo bash ./archv3.sh

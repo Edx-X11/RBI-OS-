@@ -1,0 +1,11 @@
+[Unit]
+Description=RBI OS live: say on the serial port that the desktop is starting
+After=display-manager.service
+Requires=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'sleep 5; systemctl is-active --quiet display-manager && printf "RBI OS live: the desktop is starting\\n" > /dev/ttyS0 || true'
+
+[Install]
+WantedBy=graphical.target

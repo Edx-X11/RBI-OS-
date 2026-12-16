@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=RBI OS live setup
+Exec=/usr/local/bin/rbi-live-setup
+X-KDE-autostart-phase=2
+NoDisplay=true
