@@ -31,7 +31,7 @@ jobs:
       - name: Build the ISO (archiso, in an Arch Linux container)
         run: |
           docker run --rm --privileged -v "$PWD:/src" -w /src -e ISO_VERSION="$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}" \
-            archlinux:latest bash -c 'pacman -Syu --noconfirm >/dev/null && bash iso/build.sh out'
+            ghcr.io/archlinux/archlinux:latest bash -c 'pacman -Syu --noconfirm >/dev/null && bash iso/build.sh out'
           sudo chown -R "$(id -u)" out
           ls -la out
           iso=$(ls out/*.iso)
