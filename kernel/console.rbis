@@ -79,7 +79,15 @@ var con_utf8 = 0        // the first byte of a two-byte UTF-8 character, while w
 
 fn con_cols() { return (screen.width - TEXT_LEFT * 2) / CELL_W }
 fn con_rows() { return (screen.height - TEXT_TOP - 8) / CELL_H }
-fn set_fg(color) { con_fg = color }
+var ansi_out = false    // true once the kernel starts: colours go to the serial port as escape codes too
+
+// Sets the text colour. On the kernel, it's sent as ESC [ 38;2;r;g;b m, so a terminal on the serial
+// port shows the same colours; console_putc reads it back for the screen.
+fn set_fg(color) {
+    con_fg = color
+    if ansi_out { ansi_set_fg(color) }
+    return 0
+}
 
 fn draw_banner() {
     screen.fill(0, 0, screen.width, screen.height, ROSE_BG)
@@ -120,6 +128,15 @@ fn con_newline() {
 // Called by putc for every character (print, puts and the shell all end up here).
 fn console_putc(c) {
     return 0 if !screen.ok
+    let k = ansi_feed(c)
+    if k < 0 {
+        if ansi_action == ANSI_COLOUR { con_fg = ansi_fg }
+        if ansi_action == ANSI_CLEAR { draw_banner() }
+        if ansi_action == ANSI_CLEAR_LINE {
+            screen.fill(TEXT_LEFT + con_col * CELL_W, TEXT_TOP + con_row * CELL_H, screen.width - TEXT_LEFT - con_col * CELL_W, CELL_H, ROSE_BG)
+        }
+        return 0
+    }
     if con_utf8 != 0 { // the second byte of £ (C2 A3) or ¬ (C2 AC)
         let lead = con_utf8
         con_utf8 = 0

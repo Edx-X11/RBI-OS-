@@ -1,6 +1,8 @@
 // kernel/os.rbis: every part of the kernel, for main.rbis and the tests to import. (MIT)
 import "font8x8.rbis"
 import "console.rbis"
+import "ansi.rbis"
+import "serial.rbis"
 import "pic.rbis"
 import "pit.rbis"
 import "interrupts.rbis"

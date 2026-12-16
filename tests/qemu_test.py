@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
 """Boots the RBI Kernel in QEMU and uses it like a person would: types into the rbi> shell through QEMU's monitor
-(sendkey presses real PS/2 keys), reads the answers from the serial port, and saves screenshots of the screen.
+(sendkey presses real PS/2 keys), reads the answers from the serial port, and saves screenshots of the screen. Then it
+types into the shell over the serial port, as RB-Term or any terminal would, and checks the colour codes the kernel
+sends there.
 
 usage: qemu_test.py KERNEL.iso bios|uefi OUT_DIR
 
 Every check prints [PASS] or [FAIL]; the exit code is 1 if any failed.
 """
-import os, re, socket, subprocess, sys, time, zlib, struct
+import os, re, socket, subprocess, sys, threading, time, zlib, struct
 
 iso, firmware, out = sys.argv[1], sys.argv[2], sys.argv[3]
 os.makedirs(out, exist_ok=True)
 serial = os.path.join(out, "serial.log")
 monitor = os.path.join(out, "monitor.sock")
-for f in (serial, monitor):
+serial_sock = os.path.join(out, "serial.sock")
+for f in (serial, monitor, serial_sock):
     if os.path.exists(f):
         os.remove(f)
 
 cmd = ["qemu-system-x86_64", "-M", "q35", "-m", "256M", "-cdrom", iso, "-boot", "d",
-       "-serial", f"file:{serial}", "-display", "none", "-no-reboot",
+       "-chardev", f"socket,id=com1,path={serial_sock},server=on,wait=on", "-serial", "chardev:com1",
+       "-display", "none", "-no-reboot",
        "-monitor", f"unix:{monitor},server,nowait"]
 if firmware == "uefi":
     for fw in ("/usr/share/ovmf/OVMF.fd", "/usr/share/OVMF/OVMF.fd", "/usr/share/qemu/OVMF.fd"):
@@ -29,13 +33,49 @@ if firmware == "uefi":
 qemu = subprocess.Popen(cmd)
 failures = 0
 
+# The serial port is a socket, like a terminal plugged into COM1. QEMU waits for us to connect before it starts, so
+# nothing is missed; a thread copies everything the kernel sends into serial.log.
+com1 = None
+for _ in range(200):
+    try:
+        com1 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        com1.connect(serial_sock)
+        break
+    except OSError:
+        com1 = None
+        time.sleep(0.05)
+if com1 is None:
+    qemu.kill()
+    sys.exit("couldn't connect to the serial port")
 
-def log_text():
+
+def copy_serial():
+    with open(serial, "ab", buffering=0) as f:
+        while True:
+            try:
+                data = com1.recv(4096)
+            except OSError:
+                return
+            if not data:
+                return
+            f.write(data)
+
+
+threading.Thread(target=copy_serial, daemon=True).start()
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def raw_text():
     try:
         with open(serial, "rb") as f:
             return f.read().decode("utf-8", "replace").replace("\r", "")
     except FileNotFoundError:
         return ""
+
+
+def log_text():
+    """What the serial port showed, without the colour codes."""
+    return ANSI.sub("", raw_text())
 
 
 def wait_for(text, after=0, timeout=150):
@@ -205,11 +245,32 @@ try:
     print_small(*screenshot(f"{firmware}-shell"), f"{firmware}-shell")
     run("clear", "rbi> ", "clear")
     screenshot(f"{firmware}-clear")
+
+    # Colours on the serial port, as RB-Term sees them: ESC [ 38;2;r;g;b m
+    raw = raw_text()
+    green = "\x1b[38;2;134;239;172m[ ok ] "
+    check(green in raw, "the boot log's [ ok ] tags are E_DX Rose green on the serial port")
+    check("\x1b[38;2;244;114;182mrbi> " in raw, "the prompt is E_DX Rose pink on the serial port")
+    check("\x1b[2J\x1b[H" in raw, "clear clears a terminal on the serial port too")
+
+    # Typing over the serial port, as RB-Term does: Return is CR, Backspace is DEL, arrows are ignored
+    start = len(log_text())
+    com1.sendall(b"echo over serial\r")
+    check(wait_for("\nover serial\n", start, 20) is not None, "the shell takes commands typed on the serial port")
+    start = len(log_text())
+    com1.sendall(b"echo typo\x7f\x7fo\x1b[A!\r\n")
+    check(wait_for("\ntyo!\n", start, 20) is not None, "serial Backspace (DEL) works, arrows are skipped, LF after CR too")
+    start = len(log_text())
+    com1.sendall(b"about\r")
+    check(wait_for("Part of RBI OS", start, 20) is not None, "about, over the serial port")
+    print_small(*screenshot(f"{firmware}-serial"), f"{firmware}-serial")
 finally:
     qemu.kill()
     qemu.wait()
     with open(os.path.join(out, "serial.txt"), "w") as f:
         f.write(log_text())
+    with open(os.path.join(out, "serial-ansi.txt"), "w") as f:
+        f.write(raw_text())
     print(f"--- the serial port, {firmware.upper()} ---")
     print(log_text())
     print("--- end of the serial port ---")

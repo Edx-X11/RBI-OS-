@@ -423,7 +423,7 @@ def docs_hub() -> str:
 
 
 def source_page() -> str:
-    order = ["main.rbis", "os.rbis", "console.rbis", "font8x8.rbis", "interrupts.rbis", "pic.rbis", "pit.rbis",
+    order = ["main.rbis", "os.rbis", "console.rbis", "ansi.rbis", "serial.rbis", "font8x8.rbis", "interrupts.rbis", "pic.rbis", "pit.rbis",
              "keyboard.rbis", "keymap.rbis", "pmm.rbis", "shell.rbis"]
     files = sorted((ROOT / "kernel").glob("*.rbis"), key=lambda f: order.index(f.name) if f.name in order else 99)
     items, nav = [], []

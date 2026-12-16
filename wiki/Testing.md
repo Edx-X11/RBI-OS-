@@ -10,6 +10,7 @@ linux`, so they run as ordinary programs. Each prints what it does, and `tests/r
 
 | Test | What it checks |
 |---|---|
+| `ansi_test` | colour codes the screen understands (16 colours, 256-colour and true colour, reset, clear, titles) and keys from a terminal (CR, CR LF, DEL, arrows skipped) |
 | `keymap_test` | scan codes to characters: both layouts, shift, caps lock, £ and ¬, the UK-only keys, arrows |
 | `pmm_test` | the page allocator on a made-up 64-page machine: freeing ranges, reserving, allocating, running out |
 | `shell_test` | every command's output, unknown commands, extra spaces, backspace, £ in a line |
@@ -30,9 +31,12 @@ answers from the serial port. It checks:
   `layout`, `clear`, and an unknown command
 - the keyboard: capitals through Shift; on UK, Shift+2 is `"`, Shift+3 is `£` and Shift+' is `@`; on US, Shift+2 is
   `@`; backspace
+- the serial port as a terminal: the `[ ok ]` tags arrive in green and the prompt in pink as colour codes, `clear`
+  clears the terminal, and commands typed over the serial port (with DEL for Backspace and an arrow key thrown in) run
 
 Each check prints `[PASS]` or `[FAIL]`. The full serial session and a small screenshot go in the CI log, and
-full-size screenshots and the serial log are saved with each run.
+full-size screenshots and the serial log (`serial.txt` without the colour codes, `serial-ansi.txt` with them) are
+saved with each run.
 
 ```sh
 python3 tests/qemu_test.py build/rbi-kernel.iso bios build/test-bios

@@ -1,0 +1,44 @@
+// kernel/serial.rbis: keys from a terminal on the serial port (COM1), so RB-Term or any other
+// terminal can use the shell as well as the PS/2 keyboard. (MIT)
+
+const SERIAL_PORT = 0x3F8
+
+var serial_esc = 0   // 1 after ESC, 2 inside ESC [ ... (arrow and function keys, which the shell skips)
+
+// The next byte waiting on COM1, or -1 when there's none.
+fn serial_next() {
+    return -1 if (inb(SERIAL_PORT + 5) & 1) == 0
+    return inb(SERIAL_PORT)
+}
+
+// Turns a byte from a terminal into a key the shell knows: Enter, Backspace or a character.
+// Returns 0 for bytes to ignore (escape sequences, and Return's partner newline).
+fn serial_translate(c) {
+    if serial_esc == 1 {
+        serial_esc = 0
+        if c == ord("[") or c == ord("O") { serial_esc = 2 }
+        return 0
+    }
+    if serial_esc == 2 {
+        if c >= 0x40 and c <= 0x7E { serial_esc = 0 }
+        return 0
+    }
+    if c == 27 {
+        serial_esc = 1
+        return 0
+    }
+    if c == 13 { return 10 }        // terminals send Return as CR
+    if c == 10 { return 0 }         // ...and some send LF after it
+    if c == 127 or c == 8 { return 8 }
+    return c
+}
+
+// A key from the serial port, or 0 when there's none.
+fn serial_key() {
+    loop {
+        let c = serial_next()
+        return 0 if c < 0
+        let key = serial_translate(c)
+        return key if key != 0
+    }
+}

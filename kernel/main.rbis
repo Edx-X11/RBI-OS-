@@ -4,6 +4,7 @@ import "os.rbis"
 @entry
 fn kmain() {
     console_init()
+    ansi_out = true
     log(" ok ", ROSE_GREEN, "Serial COM1 and the E_DX Rose screen are up.")
     if pmm_init() {
         log(" ok ", ROSE_GREEN, "Memory: {pmm_free_pages() * PAGE_SIZE / 1048576} MiB free, in 4 KiB pages.")

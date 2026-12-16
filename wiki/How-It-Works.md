@@ -45,6 +45,16 @@ the kernel prints (`print`, `puts`, the shell's echo) is drawn there and also se
 UTF-8 bytes; the console waits for the second byte and draws the right glyph. When the text reaches the bottom, it
 copies the screen up one line.
 
+Colours travel as terminal escape codes (`ansi.rbis`). `set_fg` sends `ESC [ 38;2;r;g;b m` through `putc`, so the
+serial port gets it as-is and a terminal shows the colour; `console_putc` feeds every byte through `ansi_feed`, a
+small state machine (text, after ESC, inside `ESC [`, inside a title) that hands back text to draw or says what a
+finished code asked for: a colour, clear, home or clear-to-end-of-line. The screen and the terminal on COM1 always
+agree, because they read the same bytes.
+
+`serial.rbis` goes the other way. `read_key` checks COM1's line status when the keyboard's ring buffer is empty;
+`serial_translate` turns CR into Enter, DEL into Backspace and swallows `ESC [ ...` sequences, so a terminal like
+RB-Term can drive the shell.
+
 ## 3. Interrupts (`interrupts.rbis`, `pic.rbis`, `pit.rbis`)
 
 `on_interrupt` is the kernel's one `@interrupt` function. `rbis build` writes 256 small entry stubs, one per

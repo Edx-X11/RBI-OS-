@@ -160,7 +160,11 @@ fn cmd_layout(name: string) {
 }
 
 fn cmd_clear() {
-    draw_banner()
+    if ansi_out {
+        puts("\e[2J\e[H")      // clears a terminal on the serial port, and the screen (through console_putc)
+    } else {
+        draw_banner()
+    }
     return 0
 }
 
