@@ -12,6 +12,7 @@
 
 **Project**
 - [[RBI OS Distribution|RBI-OS-Distribution]]
+- [[Live ISO]]
 - [[Roadmap]]
 - [[FAQ]]
 
