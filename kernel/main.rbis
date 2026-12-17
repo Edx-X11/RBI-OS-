@@ -8,6 +8,11 @@ fn kmain() {
     log(" ok ", ROSE_GREEN, "Serial COM1 and the E_DX Rose screen are up.")
     if pmm_init() {
         log(" ok ", ROSE_GREEN, "Memory: {pmm_free_pages() * PAGE_SIZE / 1048576} MiB free, in 4 KiB pages.")
+        if heap_selftest() {
+            log(" ok ", ROSE_GREEN, "Kernel heap: kmalloc and kfree passed their self-test.")
+        } else {
+            log("warn", ROSE_RED, "Kernel heap: the self-test failed.")
+        }
     } else {
         log("warn", ROSE_RED, "Limine gave no memory map; page allocation is off.")
     }

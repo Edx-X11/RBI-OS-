@@ -197,7 +197,7 @@ try:
         print(log_text())
         sys.exit(1)
     for line in ("Serial COM1 and the E_DX Rose screen are up", "MiB free, in 4 KiB pages",
-                 "Interrupt table loaded", "Timer at 100 Hz"):
+                 "Kernel heap: kmalloc and kfree passed their self-test", "Interrupt table loaded", "Timer at 100 Hz"):
         check(line in boot, "boot log: " + line)
     check("The timer isn't ticking" not in boot, "the timer ticks")
 
@@ -209,7 +209,7 @@ try:
 
     run("help", "reboot       restart the machine", "help lists the commands")
     run("about", "Part of RBI OS", "about")
-    out_mem = run("mem", re.compile(r"Physical memory: \d+ MiB free of \d+ MiB"), "mem reports memory")
+    out_mem = run("mem", re.compile(r"Kernel heap: +\d+ blocks"), "mem reports memory and the kernel heap")
     m = re.search(r"(\d+) MiB free of (\d+) MiB", out_mem)
     check(m is not None and 200 <= int(m.group(2)) <= 260 and 0 < int(m.group(1)) <= int(m.group(2)),
           f"mem matches QEMU's 256 MiB ({m.group(0) if m else 'nothing'})")

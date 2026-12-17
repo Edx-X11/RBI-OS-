@@ -1,0 +1,14 @@
+free pages: 63
+classes: 0 0 1 3 6
+small blocks 16-aligned: true true true sizes 16 16 1024
+one page each for 16 and 1024 bytes: heap pages 2 blocks 3 bytes 1056
+a's neighbour is untouched: 0
+free a: true again: false an address inside b: false bad frees 2
+the freed slot comes back zeroed: true 0
+large block: 8192 pages now 5 free pages 58
+krealloc to 20 bytes keeps nothing it doesn't need: 32 old c freed: true
+free all: true true true true blocks 0 bytes 0
+large pages went back: free pages 60
+16 KiB blocks until full: 11 failures 1
+kfree(0) is fine: true
+self-test: true

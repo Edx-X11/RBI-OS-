@@ -2,7 +2,7 @@ rbi> help
 Commands:
   help         this list
   about        what the RBI Kernel is
-  mem          physical memory: free and total
+  mem          physical memory and the kernel heap
   uptime       time since boot
   cpuinfo      the processor's maker and model
   echo TEXT    print TEXT back
@@ -15,6 +15,7 @@ Made by Maddie/Matta (E_DX) for RBIndustries. MIT licence.
 rbi> mem
 Physical memory: 0 MiB free of 1 MiB
 Pages (4 KiB):   255 free, 1 in use, 256 in all
+Kernel heap:     0 blocks, 0 bytes in use, 0 pages
 rbi> uptime
 Up 2m 3s (12345 ticks at 100 Hz)
 rbi> echo hello   world
@@ -36,7 +37,7 @@ rbi> helq p  
 Commands:
   help         this list
   about        what the RBI Kernel is
-  mem          physical memory: free and total
+  mem          physical memory and the kernel heap
   uptime       time since boot
   cpuinfo      the processor's maker and model
   echo TEXT    print TEXT back

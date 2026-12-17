@@ -9,6 +9,7 @@ import "interrupts.rbis"
 import "keymap.rbis"
 import "keyboard.rbis"
 import "pmm.rbis"
+import "heap.rbis"
 import "shell.rbis"
 
 const VERSION = "0.1"

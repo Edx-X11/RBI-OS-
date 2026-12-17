@@ -1,0 +1,53 @@
+// Runs on Linux: kmalloc and kfree on a made-up machine of 64 pages, kept in a buffer here. The page allocator's
+// "physical" page n is reached at arena + n * 4096, the way the kernel reaches real memory through the HHDM.
+import "../../kernel/os.rbis"
+
+let bitmap = reserve(64)
+let arena_raw = reserve(65 * 4096)
+
+@entry
+fn main() {
+    let arena = ((arena_raw as u64) + 4095) & ~4095   // page-aligned, as the HHDM is
+    pmm_setup(64, bitmap)
+    pmm_free_range(4096, 63 * 4096)
+    pmm.hhdm = arena
+    print("free pages:", pmm_free_pages())
+
+    print("classes:", heap_class(1), heap_class(16), heap_class(17), heap_class(100), heap_class(1024))
+    let a = kmalloc(10)
+    let b = kmalloc(10)
+    let c = kmalloc(1000)
+    print("small blocks 16-aligned:", (a & 15) == 0, (b & 15) == 0, (c & 15) == 0, "sizes", ksize(a), ksize(b), ksize(c))
+    print("one page each for 16 and 1024 bytes: heap pages", heap.pages, "blocks", heap.blocks, "bytes", heap.in_use)
+    let x = a as *mut u8
+    memset(x, 7, 10)
+    print("a's neighbour is untouched:", (b as *mut u8)[0])
+    print("free a:", kfree(a), "again:", kfree(a), "an address inside b:", kfree(b + 16 + 8), "bad frees", heap.bad_frees)
+    let a2 = kmalloc(12)
+    print("the freed slot comes back zeroed:", a2 == a, (a2 as *mut u8)[0])
+
+    let big = kmalloc(2 * 4096)   // with its header, three pages in a row
+    print("large block:", ksize(big), "pages now", heap.pages, "free pages", pmm_free_pages())
+    let r = krealloc(c, 20)
+    print("krealloc to 20 bytes keeps nothing it doesn't need:", ksize(r), "old c freed:", ksize(c) == 0)
+    print("free all:", kfree(a2), kfree(b), kfree(r), kfree(big), "blocks", heap.blocks, "bytes", heap.in_use)
+    print("large pages went back: free pages", pmm_free_pages())
+
+    var got = 0
+    loop {
+        break if kmalloc(4096 * 4) == 0
+        got += 1
+    }
+    print("16 KiB blocks until full:", got, "failures", heap.failures)
+    print("kfree(0) is fine:", kfree(0))
+    heap.in_use = 0
+    heap.blocks = 0
+    heap.pages = 0
+    heap.bad_frees = 0
+    heap.failures = 0
+    pmm_setup(64, bitmap)
+    pmm_free_range(4096, 63 * 4096)
+    memset(heap_lists as *mut u8, 0, 64)
+    print("self-test:", heap_selftest())
+    return 0
+}

@@ -90,7 +90,7 @@ fn cmd_help() {
     print("Commands:")
     print("  help         this list")
     print("  about        what the RBI Kernel is")
-    print("  mem          physical memory: free and total")
+    print("  mem          physical memory and the kernel heap")
     print("  uptime       time since boot")
     print("  cpuinfo      the processor's maker and model")
     print("  echo TEXT    print TEXT back")
@@ -112,6 +112,7 @@ fn cmd_mem() {
     let free = pmm_free_pages() * PAGE_SIZE
     print("Physical memory: {free / mib} MiB free of {total / mib} MiB")
     print("Pages (4 KiB):   {pmm_free_pages()} free, {pmm.used_pages} in use, {pmm.total_pages} in all")
+    print("Kernel heap:     {heap.blocks} blocks, {heap.in_use} bytes in use, {heap.pages} pages")
     return 0
 }
 
