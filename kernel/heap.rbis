@@ -1,0 +1,201 @@
+// kernel/heap.rbis: kmalloc and kfree, the kernel's own memory for things of any size, on top of the page
+// allocator. (MIT)
+//
+// Small blocks (up to 1 KiB) come from pages cut into slots of one size each: 16, 32, 64 ... 1024 bytes. Every
+// page starts with a header that says which size it holds, so kfree needs only the address. Anything bigger gets
+// whole pages in a row, with the same kind of header in front. Blocks come back zeroed. A freed block is marked,
+// so freeing it twice, or freeing an address kmalloc never gave out, is caught and counted instead of breaking
+// the heap.
+
+const HEAP_SMALL = 0x52424948454150   // "RBIHEAP" with S, L, F below
+const HEAP_LARGE = 0x52424948454151
+const HEAP_FREED = 0x46524545444245   // written into a freed slot
+const HEAP_HEADER = 32                 // the page header; blocks start after it, 16-byte aligned
+const HEAP_CLASSES = 7                 // 16 << 0 ... 16 << 6 = 1024
+const HEAP_SMALL_MAX = 1024
+
+struct HeapPage {
+    magic: u64,
+    size: u64,     // slot size (small) or the bytes asked for (large)
+    pages: u64,    // 1, or how many pages a large block took
+    used: u64      // slots handed out (small)
+}
+
+struct Heap {
+    in_use: u64,      // bytes handed out and not yet freed (small blocks count their slot size)
+    blocks: u64,      // blocks handed out and not yet freed
+    pages: u64,       // pages the heap has taken from the page allocator
+    bad_frees: u64,   // kfree of an address that isn't a live block
+    failures: u64     // kmalloc that found no memory
+}
+
+var heap = Heap { in_use: 0, blocks: 0, pages: 0, bad_frees: 0, failures: 0 }
+let heap_lists = reserve(64)   // one free list per slot size: the address of its first free slot, or 0
+let heap_test_blocks = reserve(8 * 64)
+
+fn heap_class(size) {
+    var c = 0
+    while (16 << c) < size { c += 1 }
+    return c
+}
+
+// A page cut into slots of one size, each linked to the next on that size's free list.
+fn heap_refill(c) {
+    let phys = pmm_alloc_page()
+    return false if phys == 0
+    let base = phys + pmm.hhdm
+    let page = base as *mut HeapPage
+    let slot = 16 << c
+    page.magic = HEAP_SMALL
+    page.size = slot
+    page.pages = 1
+    page.used = 0
+    heap.pages += 1
+    let lists = heap_lists as *mut u64
+    var at = base + PAGE_SIZE - slot
+    while at >= base + HEAP_HEADER {
+        let s = at as *mut u64
+        s[0] = lists[c]
+        s[1] = HEAP_FREED
+        lists[c] = at
+        at -= slot
+    }
+    return true
+}
+
+// size bytes of zeroed memory, 16-byte aligned, or 0 if memory is full.
+fn kmalloc(size) {
+    return 0 if size == 0
+    if size <= HEAP_SMALL_MAX {
+        let c = heap_class(size)
+        let lists = heap_lists as *mut u64
+        if lists[c] == 0 and !heap_refill(c) {
+            heap.failures += 1
+            return 0
+        }
+        let p = lists[c]
+        let s = p as *mut u64
+        lists[c] = s[0]
+        let slot = 16 << c
+        memset(p as *mut u8, 0, slot)
+        let page = (p & ~(PAGE_SIZE - 1)) as *mut HeapPage
+        page.used += 1
+        heap.in_use += slot
+        heap.blocks += 1
+        return p
+    }
+    let pages = (size + HEAP_HEADER + PAGE_SIZE - 1) / PAGE_SIZE
+    let phys = pmm_alloc_run(pages)
+    if phys == 0 {
+        heap.failures += 1
+        return 0
+    }
+    let base = phys + pmm.hhdm
+    memset(base as *mut u8, 0, pages * PAGE_SIZE)
+    let page = base as *mut HeapPage
+    page.magic = HEAP_LARGE
+    page.size = size
+    page.pages = pages
+    page.used = 1
+    heap.pages += pages
+    heap.in_use += size
+    heap.blocks += 1
+    return base + HEAP_HEADER
+}
+
+// The block's size as kmalloc gave it (its slot, for a small one), or 0 if p isn't a live block.
+fn ksize(p) {
+    return 0 if p == 0 or (p & 15) != 0
+    let page = (p & ~(PAGE_SIZE - 1)) as *mut HeapPage
+    if page.magic == HEAP_SMALL {
+        let offset = p - (page as u64)
+        return 0 if offset < HEAP_HEADER or (PAGE_SIZE - offset) % page.size != 0   // not the start of a slot
+        let s = p as *mut u64
+        return 0 if s[1] == HEAP_FREED
+        return page.size
+    }
+    return page.size if page.magic == HEAP_LARGE and p == (page as u64) + HEAP_HEADER
+    return 0
+}
+
+// Gives a block back. kfree(0) does nothing. An address that isn't a live block (one freed already, say) is
+// left alone, counted in heap.bad_frees, and gives false.
+fn kfree(p) {
+    return true if p == 0
+    if ksize(p) == 0 {
+        heap.bad_frees += 1
+        return false
+    }
+    let page = (p & ~(PAGE_SIZE - 1)) as *mut HeapPage
+    if page.magic == HEAP_SMALL {
+        let c = heap_class(page.size)
+        let lists = heap_lists as *mut u64
+        let s = p as *mut u64
+        s[0] = lists[c]
+        s[1] = HEAP_FREED
+        lists[c] = p
+        page.used -= 1
+        heap.in_use -= page.size
+        heap.blocks -= 1
+        return true
+    }
+    let pages = page.pages
+    heap.in_use -= page.size
+    heap.blocks -= 1
+    heap.pages -= pages
+    page.magic = 0
+    pmm_free_run((page as u64) - pmm.hhdm, pages)
+    return true
+}
+
+// A new block of new_size with the old one's bytes (as many as fit), and the old one freed.
+fn krealloc(p, new_size) {
+    return kmalloc(new_size) if p == 0
+    let old = ksize(p)
+    return 0 if old == 0
+    if new_size == 0 {
+        kfree(p)
+        return 0
+    }
+    return p if old >= new_size and old <= HEAP_SMALL_MAX and new_size > old / 2
+    let q = kmalloc(new_size)
+    return 0 if q == 0
+    memcpy(q as *mut u8, p as *mut u8, old < new_size ? old : new_size)
+    kfree(p)
+    return q
+}
+
+// Run once at boot, before anything else uses the heap: every size, writing and reading back, freeing and
+// reusing, a large block, and the two mistakes kfree must catch. Leaves the heap as it found it (pages aside).
+fn heap_selftest() {
+    let blocks = heap_test_blocks as *mut u64
+    for i in 0..<64 {
+        let size = 1 + i * 37
+        let p = kmalloc(size)
+        return false if p == 0 or (p & 15) != 0
+        let b = p as *mut u8
+        for j in 0..<size { return false if b[j] != 0 }
+        memset(b, (i + 1) & 255, size)
+        blocks[i] = p
+    }
+    for i in 0..<64 {
+        let b = blocks[i] as *mut u8
+        let size = 1 + i * 37
+        for j in 0..<size { return false if b[j] != ((i + 1) & 255) }
+    }
+    let small = blocks[3]
+    for i in 0..<64 { return false unless kfree(blocks[i]) }
+    return false if heap.blocks != 0 or heap.in_use != 0
+    return false if kfree(small)        // a second time: caught
+    return false if kfree(small + 8)    // not a block: caught
+    heap.bad_frees -= 2
+    let again = kmalloc(100)            // the same size of slot is reused
+    return false if again == 0
+    let big = kmalloc(3 * PAGE_SIZE + 5)
+    return false if big == 0 or ksize(big) != 3 * PAGE_SIZE + 5
+    let grown = krealloc(again, 5000)
+    return false if grown == 0 or ksize(again) != 0
+    kfree(grown)
+    kfree(big)
+    return heap.blocks == 0 and heap.in_use == 0
+}

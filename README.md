@@ -55,7 +55,7 @@ What it does today:
 - **Timer**: the PIT at 100 Hz, with `sleep_ms` between ticks.
 - **Keyboard**: PS/2, read in its interrupt into a ring buffer. **UK layout** by default (`"` on 2, `£` on 3, `@`
   on `'`, `#~` by enter, `\|` by left shift), US available. Shift, caps lock and arrow keys work.
-- **Memory**: a bitmap physical memory manager over Limine's memory map, with 4 KiB pages.
+- **Memory**: a bitmap physical memory manager over Limine's memory map, with 4 KiB pages, and a kernel heap (`kmalloc`, `kfree`, `krealloc`) that catches double frees, checked by a self-test at every boot.
 - **Shell**: `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo`, `layout uk|us`, `clear`, `reboot`.
 
 ### Try it
@@ -117,6 +117,7 @@ booting it on BIOS and UEFI.
 | `kernel/pic.rbis`, `kernel/pit.rbis` | the interrupt controllers and the 100 Hz timer |
 | `kernel/keyboard.rbis`, `kernel/keymap.rbis` | the PS/2 keyboard and UK/US layouts |
 | `kernel/pmm.rbis` | the physical memory manager |
+| `kernel/heap.rbis` | the kernel heap: `kmalloc`, `kfree`, `krealloc` |
 | `kernel/shell.rbis` | the `rbi>` prompt and its commands |
 
 ### What's next
@@ -125,7 +126,7 @@ Each step boots in QEMU and proves itself with a `[PASS]` check before the next 
 
 1. Our own GDT and TSS, 4-level paging, and an ELF loader running a small Ring 3 program that prints through
    `syscall` (`[PASS] usermode`)
-2. A kernel heap on the page allocator, so `rbis build` can give the kernel lists and strings
+2. Growable lists and strings for kernel code, from `rbis build`, on the kernel heap (the heap itself is done)
 3. A scheduler with `futex` (`[PASS] sched_futex`), and a RAM disk from a ustar or `.rbicrate` module
 4. PCI, then NVMe reading sector 0 (`[PASS] nvme_read`), then the BSD driver shim
 5. The long road from the RBI OS desktop spec: AF_UNIX sockets and memfd, DRM/KMS (VirtIO-GPU first), and 32-bit

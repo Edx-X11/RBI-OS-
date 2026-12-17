@@ -92,8 +92,25 @@ The physical memory manager keeps one bit per 4 KiB page: 1 for in use, 0 for fr
 3. Mark every page in use, then free the usable regions' whole pages.
 4. Lock page 0 (so a null pointer is never a valid page) and the bitmap's own pages.
 
-`pmm_alloc_page()` hands out the next free page and `pmm_free_page()` takes it back. Nothing uses them yet; they're
-ready for page tables and a kernel heap.
+`pmm_alloc_page()` hands out the next free page and `pmm_free_page()` takes it back; `pmm_alloc_run(n)` finds `n`
+free pages in a row, for anything bigger than a page.
+
+## 5½. The kernel heap (`heap.rbis`)
+
+`kmalloc(size)` gives the kernel memory of any size, zeroed and 16-byte aligned; `kfree(p)` takes it back.
+
+- **Small blocks (up to 1 KiB)** come from pages cut into slots of one size: 16, 32, 64, 128, 256, 512 or 1024
+  bytes. Each size keeps a list of its free slots, and a page is cut up only when its list runs dry.
+- **Bigger blocks** get whole pages in a row from `pmm_alloc_run`, and go straight back to the page allocator
+  when they're freed.
+- **Every page starts with a header** (`HeapPage`) saying which it is and how big, so `kfree` and `ksize` need only
+  the address.
+- **Mistakes are caught.** A freed slot is marked, so freeing it twice, or freeing an address that isn't the start
+  of a block, does nothing and counts in `heap.bad_frees` instead of corrupting the lists.
+- `krealloc(p, size)` moves a block to a new size, keeping what fits.
+
+At boot, `heap_selftest()` runs every slot size, writes and reads back, frees and reuses, makes a three-page block
+and tries both mistakes; the boot log says it passed, and `mem` shows the heap's blocks, bytes and pages.
 
 ## 6. The shell (`shell.rbis`)
 

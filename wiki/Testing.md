@@ -13,6 +13,7 @@ linux`, so they run as ordinary programs. Each prints what it does, and `tests/r
 | `ansi_test` | colour codes the screen understands (16 colours, 256-colour and true colour, reset, clear, titles) and keys from a terminal (CR, CR LF, DEL, arrows skipped) |
 | `keymap_test` | scan codes to characters: both layouts, shift, caps lock, £ and ¬, the UK-only keys, arrows |
 | `pmm_test` | the page allocator on a made-up 64-page machine: freeing ranges, reserving, allocating, running out |
+| `heap_test` | the kernel heap on a made-up 64-page machine: slot sizes, alignment, zeroing, reuse, big blocks, `krealloc`, running out, and freeing twice or the wrong address |
 | `shell_test` | every command's output, unknown commands, extra spaces, backspace, £ in a line |
 
 ```sh

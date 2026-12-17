@@ -98,6 +98,30 @@ fn pmm_free_page(phys) {
 
 fn pmm_free_pages() { return pmm.total_pages - pmm.used_pages }
 
+// n pages in a row, for anything bigger than a page: the physical address of the first, or 0 if there's no run
+// that long. The kernel reaches memory through the HHDM, so a run of physical pages is a run of addresses too.
+fn pmm_alloc_run(n) {
+    return pmm_alloc_page() if n == 1
+    return 0 if n == 0 or n > pmm.total_pages
+    var start = 1
+    while start + n <= pmm.total_pages {
+        var length = 0
+        while length < n and !pmm_used(start + length) { length += 1 }
+        if length == n {
+            for i in 0..<n { pmm_mark(start + i, true) }
+            pmm.used_pages += n
+            return start * PAGE_SIZE
+        }
+        start += length + 1   // the page that stopped the run is in use: start after it
+    }
+    return 0
+}
+
+fn pmm_free_run(phys, n) {
+    for i in 0..<n { pmm_free_page(phys + i * PAGE_SIZE) }
+    return 0
+}
+
 // Reads Limine's memory map: sizes the bitmap to the highest usable address, puts the bitmap in the first usable
 // region big enough for it, frees the usable regions, then locks page 0 and the bitmap's own pages.
 fn pmm_init() {

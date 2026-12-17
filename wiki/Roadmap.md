@@ -7,7 +7,8 @@
 - **Interrupts and timer:** the interrupt table, kernel panics with the fault's name and address, the PIC, and the
   PIT at 100 Hz
 - **Keyboard:** PS/2 with a ring buffer, UK and US layouts
-- **Memory:** the physical page allocator
+- **Memory:** the physical page allocator, and the kernel heap (`kmalloc`, `kfree`, `krealloc`) with a self-test at
+  boot
 - **Shell:** the `rbi>` shell and its nine commands
 - **Tests:** unit tests on Linux, and QEMU tests on BIOS and UEFI that type into the shell
 
@@ -17,7 +18,8 @@ Each step boots in QEMU and proves itself with a `[PASS]` check on the serial po
 
 1. **User mode.** Our own GDT with user segments and a TSS, 4-level page tables, and an ELF loader. A small Ring 3
    program prints through the `syscall` instruction. `[PASS] usermode`
-2. **A kernel heap** on the page allocator. Then `rbis build` can give the kernel growable lists and strings.
+2. **Lists and strings for kernels.** The kernel heap is in; next `rbis build` uses it to give kernel code growable
+   lists and strings.
 3. **Tasks.** A scheduler that switches on the timer, and `futex` waits and wakes. `[PASS] sched_futex`
 4. **Files.** A RAM disk from a ustar or `.rbicrate` archive loaded by Limine, and a small file layer over it.
 5. **Hardware.** PCI enumeration, then NVMe reading sector 0 of a disk. `[PASS] nvme_read`

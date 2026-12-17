@@ -162,7 +162,7 @@ def jsonld(rel: dict | None) -> str:
         "@context": "https://schema.org", "@type": "SoftwareApplication", "@id": SITE_URL + "#app",
         "name": "RBI Kernel", "alternateName": ["RBI OS kernel", "RBI Kernel shell"],
         "description": "A kernel written in RBIScript and booted by Limine on UEFI and BIOS: an E_DX Rose screen, "
-                       "interrupts, a timer, a UK keyboard, a page allocator and the rbi> shell.",
+                       "interrupts, a timer, a UK keyboard, a page allocator, a kernel heap and the rbi> shell.",
         "url": SITE_URL, "applicationCategory": "OperatingSystem", "operatingSystem": "x86-64 PCs and virtual machines (UEFI or BIOS)",
         "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "GBP"},
         "license": "https://opensource.org/licenses/MIT", "downloadUrl": RELEASES,
@@ -247,7 +247,7 @@ FEATURES = [
      "<code>layout us</code>."),
     ("Interrupts and a timer", "A 256-entry interrupt table, kernel panics that name the fault and its address, and a "
      "timer ticking 100 times a second."),
-    ("Its own memory", "A page allocator built from Limine's memory map, ready for page tables and a heap."),
+    ("Its own memory", "A page allocator built from Limine's memory map, and a kernel heap on top: kmalloc and kfree for any size, checked at every boot."),
     ("Tested by typing", "CI boots it on BIOS and UEFI, presses real keys in the <code>rbi&gt;</code> shell and checks "
      "every answer. The screenshot on this page comes from that run."),
     ("MIT, written fresh", "Hardware docs and other kernels are read to learn from; GPL code is never copied in."),

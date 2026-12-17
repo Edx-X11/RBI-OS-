@@ -17,7 +17,7 @@ RBI OS is RBIndustries' operating system. This repository holds two parts of it:
 | Interrupts | A 256-entry interrupt table; CPU exceptions stop the kernel with the exception's name and address |
 | Timer | The PIT, ticking 100 times a second |
 | Keyboard | PS/2, UK layout by default with US as an option; shift, caps lock and arrows |
-| Memory | A page allocator over Limine's memory map, in 4 KiB pages |
+| Memory | A page allocator over Limine's memory map, in 4 KiB pages, and a kernel heap: `kmalloc` and `kfree` for any size |
 | Shell | `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo`, `layout`, `clear`, `reboot` |
 
 Everything is tested in QEMU, on BIOS and UEFI firmware, by a script that types into the shell. See [[Testing]].
