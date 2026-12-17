@@ -1,0 +1,2 @@
+# The live user can use sudo without a password (there is no password).
+rbi ALL=(ALL:ALL) NOPASSWD: ALL

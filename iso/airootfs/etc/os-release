@@ -1,0 +1,11 @@
+NAME="RBI OS"
+PRETTY_NAME="RBI OS (live)"
+ID=rbios
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;231;163;173"
+HOME_URL="https://os.etworks.xyz/"
+DOCUMENTATION_URL="https://github.com/Edx-X11/RBI-OS-/wiki"
+SUPPORT_URL="https://github.com/Edx-X11/RBI-OS-/issues"
+BUG_REPORT_URL="https://github.com/Edx-X11/RBI-OS-/issues"
+LOGO=rbi-os

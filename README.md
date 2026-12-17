@@ -12,8 +12,30 @@ RBI OS is RBIndustries' operating system. This repo holds two parts of it:
   to machine code by `rbis build`. It boots through Limine on UEFI and BIOS machines. In RBI OS it'll appear in the
   boot menu as the **RBI Kernel shell**, a built-in diagnostics tool, and it's where RBIScript grows towards
   running a whole system by itself.
-- **`iso/`** (coming later): the RBI OS distribution, based on CachyOS and Arch, with linux-rbios, the RBiPlaneDE
-  desktop and E_DX's apps.
+- **`iso/`: RBI OS live**, a preview of the distribution: KDE Plasma with [RBiPlaneDE](https://github.com/Edx-X11/RBiPlaneDE),
+  [RB-Term](https://github.com/Edx-X11/-RB-Term), [RB-Files](https://github.com/Edx-X11/RB-Files) and the RBI apps
+  from the [RBI packages](https://packages.etworks.xyz/), on Arch Linux, with **Install RBI OS** on the desktop.
+  Built with archiso and booted to the desktop in QEMU by CI. See [the live ISO](#rbi-os-live).
+
+## RBI OS live
+
+![RBI OS live: the RBiPlaneDE desktop with Install RBI OS, RB-Term, RB-Files and Firefox on the taskbar](docs/screenshot-live.png)
+
+<sub>Taken by CI, booting the ISO in QEMU on UEFI.</sub>
+
+A live ISO: boot it from a USB stick or in a virtual machine and you're straight into KDE Plasma, dressed in
+RBiPlaneDE, with RB-Term, RB-Files, RBIScript, EDX Quill, RBI Crate, Firefox, and **Install RBI OS** on the desktop.
+That runs [E_DX's install script](https://github.com/Edx-X11/E_DX-s-Arch-install-Script), which installs Arch Linux
+with Plasma and the RBI apps onto a disk you choose (wiping it; it asks first).
+
+```
+iso/build.sh        archiso's releng profile + the [rbi] repo, Plasma, RBiPlaneDE, the live user, RBI branding
+iso/boot_test.py    boots the ISO in QEMU on BIOS and UEFI until the desktop draws in E_DX Rose
+```
+
+Download it from the newest `live-…` [pre-release](https://github.com/Edx-X11/RBI-OS-/releases). It's a preview:
+it runs Arch's own kernel and repositories; linux-rbios, CachyOS's repositories and the Calamares installer come
+later. The [Live ISO](https://github.com/Edx-X11/RBI-OS-/wiki/Live-ISO) wiki page has the details.
 
 ## The RBI Kernel
 

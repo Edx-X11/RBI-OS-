@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install RBI OS
+Comment=Install Arch Linux with RBiPlaneDE and the RBI apps onto this computer
+Exec=rb-term --workdir /opt/edx-install -- /usr/local/bin/install-rbi-os
+Icon=rbi-os
+Terminal=false
+Categories=System;

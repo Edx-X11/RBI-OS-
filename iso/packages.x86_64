@@ -1,0 +1,38 @@
+# RBI OS live: added to archiso's releng package list by build.sh.
+
+# The desktop: KDE Plasma (Wayland), the login screen, and what a desktop needs. Kept lean: the ISO
+# must stay under 2 GiB (GitHub's limit for a release file); more apps install with pacman.
+plasma-desktop
+plasma-workspace
+kwin
+sddm
+plasma-nm
+plasma-pa
+powerdevil
+kscreen
+bluedevil
+breeze-gtk
+kde-gtk-config
+xdg-desktop-portal-kde
+qt6-tools
+xdg-user-dirs
+qt6-wayland
+ark
+firefox
+networkmanager
+pipewire
+pipewire-pulse
+wireplumber
+mesa
+noto-fonts
+noto-fonts-emoji
+ttf-dejavu
+sudo
+git
+spice-vdagent
+
+# RBI: RBiPlaneDE, RB-Term, RB-Files, RBIScript, the RBI apps and E_DX Rose (from the [rbi] repository)
+jre-openjdk
+rbi-desktop
+rbi-kernel
+# qt6-tools (above) brings qdbus6, which rbiplane uses to set the wallpaper and taskbar

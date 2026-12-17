@@ -1,19 +1,21 @@
 # RBI OS Distribution
 
-**Status: planned, not started.** This page describes what the distribution will be. Nothing in it exists yet
-except the RBI Kernel.
+**Status: a live preview exists.** The **RBI OS live** ISO ([[Live ISO]]) boots KDE Plasma with RBiPlaneDE, RB-Term,
+RB-Files and the RBI apps on Arch Linux, and can install that onto a disk with E_DX's install script. The parts
+marked *later* below don't exist yet.
 
 RBI OS is a desktop operating system built on CachyOS, which is itself built on Arch. It's set up for gaming, VR and
 VRChat out of the box. Its parts:
 
 | Part | What it is |
 |---|---|
-| linux-rbios | the kernel that runs the desktop: CachyOS's kernel with RBI settings, rebuilt automatically when CachyOS updates |
-| RBiPlaneDE | the desktop: KDE Plasma with E_DX Rose and Rose Dawn themes, Windows 7 Aero-style glass, optional tiling |
-| RBI OS Software Hub | one place for the RBI and CachyOS repos, the AUR, Flatpak and Snap |
-| RB-Term, RB-Files | RBI OS's own terminal and file manager |
-| E_DX's apps | EDX Quill, EDX Live Weather, the RBI archive tool, gromfetch and baafetch, preinstalled |
-| The installer | Calamares, branded in Rose, with the Arch install script as an "advanced" option |
+| linux-rbios | *later*: the kernel that runs the desktop, CachyOS's kernel with RBI settings, rebuilt automatically when CachyOS updates. The live ISO uses Arch's `linux` for now |
+| RBiPlaneDE | **in the live ISO**: KDE Plasma with E_DX Rose and Rose Dawn themes, Windows 7 Aero-style glass, optional tiling |
+| The [RBI packages](https://packages.etworks.xyz/) | **working**: the `rbi` pacman repository everything installs and updates from |
+| RBI OS Software Hub | *later*: one place for the RBI and CachyOS repos, the AUR, Flatpak and Snap |
+| RB-Term, RB-Files | **in the live ISO**: RBI OS's own terminal and file manager |
+| E_DX's apps | **in the live ISO**: RBIScript, EDX Quill, RBI Crate, the RBI archive tool, gromfetch and E_DX Rose |
+| The installer | *for now*, E_DX's Arch install script from the desktop; *later*, Calamares branded in Rose, with the script as the "advanced" option |
 
 ## How RBIScript and the RBI Kernel fit in
 
@@ -30,6 +32,8 @@ linux-rbios stays the kernel that runs the desktop, Steam and VR. The RBI Kernel
 
 ## Where it'll live
 
-This repository's `iso/` folder will hold the archiso profile, the package list, the installer's settings and
-branding, and the workflow that builds the ISO and boot-tests it, as `kernel/` is tested today. The desktop, the
-packages, the terminal and the file manager get repositories of their own.
+This repository's `iso/` folder holds the archiso profile and the workflow that builds the ISO and boot-tests it
+(see [[Live ISO]]), as `kernel/` is tested. The desktop, the packages, the terminal and the file manager have
+repositories of their own: [RBiPlaneDE](https://github.com/Edx-X11/RBiPlaneDE),
+[rbi-packages](https://github.com/Edx-X11/rbi-packages), [RB-Term](https://github.com/Edx-X11/-RB-Term) and
+[RB-Files](https://github.com/Edx-X11/RB-Files).
