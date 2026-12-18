@@ -26,7 +26,10 @@ Each step boots in QEMU and proves itself with a `[PASS]` check on the serial po
 6. **The long road.** Unix sockets and memfd, graphics through VirtIO-GPU and DRM/KMS, 32-bit compatibility, and
    the driver and binary compatibility layers in the RBI OS desktop spec.
 
-## Next, for RBI OS
+## RBI OS distribution status
 
-The distribution's phases: the RBiPlaneDE desktop on Arch, the package repo, the ISO and installer, linux-rbios,
-then polish. See [[RBI OS Distribution|RBI-OS-Distribution]].
+The Arch-based live preview and RBI package repository exist. The CachyOS profile now contains the Rose Software Hub,
+Calamares/Btrfs/Limine configuration, and snapshot support setup. Next: build the CachyOS ISO on Linux, boot the live
+desktop on BIOS/UEFI, run the Calamares installer in disposable virtual machines, and fix issues found there. A
+separate `linux-rbios` desktop kernel depends on publishing and validating that package. See
+[[RBI OS Distribution|RBI-OS-Distribution]].

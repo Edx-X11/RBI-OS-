@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+set -euo pipefail
+exec java -jar /usr/share/rbi-os/software-hub/software-hub.jar "$@"

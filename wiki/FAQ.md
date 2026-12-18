@@ -1,11 +1,13 @@
 # FAQ
 
 **Is RBI OS something I can install?**
-Not yet. The distribution is planned. What's here today is the RBI Kernel, which you can boot and try in a virtual
-machine. It doesn't install anything or touch your disks.
+The CachyOS-based distribution and Calamares profile are in development, but the CachyOS image has not passed its
+Linux-host build and installer VM checks yet. The separately published Arch live preview can be tried today. The
+freestanding RBI Kernel boots in a virtual machine and does not install anything or touch your disks.
 
 **What's the difference between RBI OS and the RBI Kernel?**
-RBI OS is the whole desktop operating system, built on CachyOS with linux-rbios as its kernel. The RBI Kernel is a
+RBI OS is the whole desktop operating system, built on CachyOS with the CachyOS Linux kernel as its current desktop
+kernel. The planned `linux-rbios` package is not published yet. The RBI Kernel is a
 separate, much smaller kernel written in RBIScript. RBI OS will include it as a diagnostics tool in its boot menu.
 
 **Why write a kernel in a scripting language?**

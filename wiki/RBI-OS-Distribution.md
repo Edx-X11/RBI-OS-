@@ -1,78 +1,40 @@
 # RBI OS Distribution
 
-**Status: an Arch-based live preview exists.** The **RBI OS live** ISO ([[Live ISO]]) boots KDE Plasma with RBiPlaneDE,
-RB-Term, RB-Files and the RBI apps. Its current installer uses E_DX's Arch install script. This is the development
-and recovery image while the CachyOS-based install path is prepared; the parts marked *later* below don't exist yet.
+RBI OS is a CachyOS-based desktop distribution with a custom RBIndustries desktop, software catalog, and installer. The image profile is in active development; the CachyOS ISO has not yet completed its Linux-host build and UEFI/BIOS installer boot checks.
 
-RBI OS is a desktop operating system built on CachyOS, which is itself built on Arch. It's set up for gaming, VR and
-VRChat out of the box. Its parts:
+## Desktop and software
 
-| Part | What it is |
-|---|---|
-| linux-rbios | *later*: the kernel that runs the desktop, CachyOS's kernel with RBI settings, rebuilt automatically when CachyOS updates. The live ISO uses Arch's `linux` for now |
-| RBiPlaneDE | **in the live ISO**: KDE Plasma with E_DX Rose and Rose Dawn themes, Windows 7 Aero-style glass, optional tiling |
-| The [RBI packages](https://packages.etworks.xyz/) | **working**: the `rbi` pacman repository everything installs and updates from; its packages target both Arch Linux and CachyOS |
-| RBI OS Software Hub | *planned*: a first-party store for CachyOS and RBI packages, AUR, Flatpak and Snap |
-| RB-Term, RB-Files | **in the live ISO**: RBI OS's own terminal and file manager |
-| E_DX's apps | **in the live ISO**: RBIScript, EDX Quill, RBI Crate, the RBI archive tool, gromfetch and E_DX Rose |
-| The installer | *for now*, E_DX's Arch install script from the Arch preview; *in progress*, a Rose-branded Calamares path in the CachyOS image, pending Linux build and virtual-machine checks |
+- **RBiPlaneDE** is the default Plasma desktop, using the E_DX Rose / Rose Dawn visual theme and RBiPlane-Icons from [RBiPlaneDE](https://github.com/Edx-X11/RBiPlaneDE).
+- **RB-Term**, **RB-Files**, RBIScript, and other RBIndustries apps are packaged in [rbi-packages](https://github.com/Edx-X11/rbi-packages).
+- The Rose-themed **Software Hub** is in `software-hub/`. It can search system repositories, AUR through Shelly, Flathub, and Snap; package actions show a confirmation with the package identifier and command. Results show repository badges, version, and reported package size. Snap browsing/installing checks `snapd.socket` and offers an administrator-confirmed enable button when it is inactive.
+- Featured catalog sections include RBIndustries Suite, Gaming & VR, and Creation & Media. They are curated recommendations; availability depends on the enabled repositories and package IDs.
 
-## Linux distribution setup
+## Build the CachyOS ISO
 
-The CachyOS path builds on CachyOS's own live-image profile and installer components, then adds the RBI desktop
-packages and RBiPlaneDE configuration. `iso/build-cachyos.sh` is the starting build path; it pins the upstream
-CachyOS profile and layers on the RBI packages. The profile includes a Rose-branded Calamares launcher and a local
-installer package manifest that selects RBI OS apps while preserving CachyOS kernel and hardware groups. This is
-still an early integration and needs a Linux build plus UEFI/BIOS virtual-machine checks. The existing Arch-based image stays available as the known-good
-preview and recovery environment while the new image is brought up and checked in virtual machines.
+Run a quick local validation without root, network access, or `mkarchiso`:
 
-The desktop pieces are already packaged: `rbi-desktop` installs RBiPlaneDE, RB-Term, RB-Files, RBIScript, and the
-RBI apps from the `rbi` repository. The current setup work is therefore the system image, hardware defaults,
-installation flow, Software Hub, and first-run experience; it does not need to repackage those applications.
+```sh
+bash iso/build-cachyos.sh --validate
+```
 
-The Software Hub will provide one Rose-themed interface for searching, installing, updating, and removing software
-from the CachyOS/Arch repositories, the RBI repository, AUR, Flatpak (including Flathub), and Snap. It will show the
-source and package details before installing. Package operations will use the system package tools and an AUR helper
-rather than maintaining a second package database.
-
-The first-run experience will take cues from [RebornOS](https://rebornos.org/): guided setup, helpful links, and
-choices that let people opt out of optional apps. Hardware and kernel tools will take cues from
-[Manjaro's hardware detection and kernel manager](https://wiki.manjaro.org/index.php?title=Manjaro_Hardware_Detection_Overview),
-using CachyOS's supported hardware tooling where it fits the base. RBI OS starts with one polished KDE Plasma edition;
-additional editions can follow once that default is reliable.
-
-The first installable milestone should keep the CachyOS kernel and package repositories intact, install the RBI
-desktop package set, and boot to the configured Plasma desktop in QEMU on both UEFI and BIOS. The GUI installer will
-use a maintained install engine with an RBI OS interface, clear disk and partition choices, a final erase summary,
-and optional package selection. It will install the same tested system. Desktop, login and boot screens, store,
-welcome experience, and installer will share the E_DX Rose visual language. Until the installer has passed
-virtual-machine checks, the CachyOS image remains a live preview and must not claim to install RBI OS.
-
-To build the CachyOS-based preview on an Arch or CachyOS host with `archiso`, `git`, `squashfs-tools`, and `grub`:
+Build from an Arch or CachyOS host with `archiso`, `git`, `curl`, Java 21, `shellcheck`, and the packages needed by the pinned CachyOS desktop image:
 
 ```sh
 sudo bash iso/build-cachyos.sh out-cachyos
 ```
 
-`CACHYOS_REF` can select a different upstream CachyOS Live ISO commit after that revision has been reviewed.
+The builder pins CachyOS Live ISO and CachyOS Calamares commits, adds the RBI desktop/package repo and Hub, and stages the current RBI Kernel ELF. Change the pin only after reviewing upstream changes. The Calamares overlay selects Limine and puts the EFI system partition at `/boot`, defaults automatic formatting to Btrfs, and creates root/home/cache/log subvolumes. The post-install step initializes Snapper for the Btrfs root and enables its timeline/cleanup timers plus `limine-snapper-sync`; `snap-pac` creates package transaction snapshots.
 
-## How RBIScript and the RBI Kernel fit in
+The installed boot menu has an RBI OS `linux-cachyos` entry and the RBI Kernel 0.1.5 bare-metal shell entry. A distinct `linux-rbios` entry is added when both its kernel and initramfs are installed; the RBI package repository currently does not publish that kernel, so it does not appear in a normal install yet. The separate CachyOS live image still uses its upstream live boot flow.
 
-- **RBIScript is part of the system.** `rbis` comes preinstalled, and the distribution's own tools can be written
-  in it: setup scripts, settings, services (`rbis service`), the firewall (`net.rules`), and monitors that watch the
-  Linux kernel through eBPF (`@kernel_hook`).
-- **One boot chain.** RBI OS boots with Limine, on UEFI and BIOS, ready for Secure Boot. That's the same chain the
-  RBI Kernel uses today.
-- **"RBI Kernel shell" in the boot menu.** Next to "RBI OS" and its fallback, the boot menu will offer the RBI
-  Kernel as a diagnostics tool, like memtest: memory and CPU checks now, disks and hardware later.
-- **Shared looks.** The E_DX Rose palette, the RBI 8x8 font and the UK-first keyboard layouts are the same in both.
+The currently published `live-…` pre-release is a separate Arch-based preview built with `iso/build.sh`. Its **Install RBI OS** button runs E_DX's Arch install script. Do not confuse it with the newer CachyOS/Calamares profile.
 
-linux-rbios stays the kernel that runs the desktop, Steam and VR. The RBI Kernel grows alongside it.
+## Design direction
 
-## Where it'll live
+RBI OS takes useful ideas from RebornOS's guided first-run setup and Manjaro's hardware/kernel management while keeping a single Plasma edition initially. CachyOS's supported hardware tooling and kernel remain the base. The installer, desktop, store, welcome experience, and boot menu use the Rose identity.
 
-This repository's `iso/` folder holds the archiso profile and the workflow that builds the ISO and boot-tests it
-(see [[Live ISO]]), as `kernel/` is tested. The desktop, the packages, the terminal and the file manager have
-repositories of their own: [RBiPlaneDE](https://github.com/Edx-X11/RBiPlaneDE),
-[rbi-packages](https://github.com/Edx-X11/rbi-packages), [RB-Term](https://github.com/Edx-X11/-RB-Term) and
-[RB-Files](https://github.com/Edx-X11/RB-Files).
+## RBI Kernel relationship
+
+The freestanding RBI Kernel is a second project in this repository, built in RBIScript and tested with Linux unit tests and BIOS/UEFI QEMU boots. The latest released kernel is v0.1.5. It is not the Linux kernel used to run the desktop; it appears as an optional diagnostics/bare-metal entry in the installed Limine menu.
+
+The desktop and kernel have separate build/test paths. See [[Live ISO]], [[Testing]], and the [Software Hub README](../software-hub/README.md).
