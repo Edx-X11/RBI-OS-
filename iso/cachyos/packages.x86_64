@@ -13,3 +13,4 @@ limine-mkinitcpio-hook
 cachyos-snapper-support
 snapper
 btrfs-progs
+snap-pac

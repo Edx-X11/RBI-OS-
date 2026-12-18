@@ -33,7 +33,7 @@ validate() {
         "$here/cachyos/install-rbi-os" "$here/cachyos/install-rbi-os.desktop"; do
         [ -s "$file" ] || { echo "Missing required CachyOS profile file: $file" >&2; exit 1; }
     done
-    for package in rbi-desktop rbi-kernel sddm jre-openjdk shelly flatpak snapd limine snapper limine-snapper-sync btrfs-progs; do
+    for package in rbi-desktop rbi-kernel sddm jre-openjdk shelly flatpak snapd limine snapper limine-snapper-sync btrfs-progs snap-pac; do
         grep -Eq "^[[:space:]]*$package([[:space:]]|$)" "$here/cachyos/packages.x86_64" || { echo "Missing package in RBI profile list: $package" >&2; exit 1; }
     done
     grep -q '^/RBI OS (linux-cachyos)$' "$here/cachyos/limine.conf"
@@ -126,6 +126,7 @@ cat >> "$netinstall_target" <<'GROUPS'
      - limine-mkinitcpio-hook
      - cachyos-snapper-support
      - btrfs-progs
+     - snap-pac
 GROUPS
 if [ -f "$calamares_source/src/modules/netinstall/netinstall.conf" ]; then
     cp "$calamares_source/src/modules/netinstall/netinstall.conf" "$netinstall_conf"

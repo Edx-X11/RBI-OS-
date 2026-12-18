@@ -8,6 +8,12 @@ root_uuid="$(findmnt -no UUID /)"
 install -D -m 0644 "$template" "$target"
 sed -i "s/@ROOT_UUID@/$root_uuid/g" "$target"
 
+# Create a root Snapper configuration on the Btrfs root before enabling snapshot boot sync.
+if ! snapper -c root get-config >/dev/null 2>&1; then
+    snapper -c root create-config /
+fi
+systemctl enable snapper-timeline.timer snapper-cleanup.timer
+
 # Keep a real second entry only when the optional linux-rbios kernel is installed.
 if [[ -e /boot/vmlinuz-linux-rbios && -e /boot/initramfs-linux-rbios.img ]]; then
     sed -i 's|^#\(/RBI OS (linux-rbios)\)|\1|; s|^#\(    protocol: linux\)$|\1|; s|^#\(    path: boot():/vmlinuz-linux-rbios\)$|\1|; s|^#\(    cmdline:.*\)$|\1|; s|^#\(    module_path:.*linux-rbios.*\)$|\1|' "$target"

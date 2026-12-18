@@ -23,7 +23,7 @@ Build from an Arch or CachyOS host with `archiso`, `git`, `curl`, Java 21, `shel
 sudo bash iso/build-cachyos.sh out-cachyos
 ```
 
-The builder pins CachyOS Live ISO and CachyOS Calamares commits, adds the RBI desktop/package repo and Hub, and stages the current RBI Kernel ELF. Change the pin only after reviewing upstream changes. The Calamares overlay selects Limine and puts the EFI system partition at `/boot`, defaults automatic formatting to Btrfs, and creates root/home/snapshot/cache/log subvolumes. Snapper and Limine snapshot-sync packages are included.
+The builder pins CachyOS Live ISO and CachyOS Calamares commits, adds the RBI desktop/package repo and Hub, and stages the current RBI Kernel ELF. Change the pin only after reviewing upstream changes. The Calamares overlay selects Limine and puts the EFI system partition at `/boot`, defaults automatic formatting to Btrfs, and creates root/home/cache/log subvolumes. The post-install step initializes Snapper for the Btrfs root and enables its timeline/cleanup timers plus `limine-snapper-sync`; `snap-pac` creates package transaction snapshots.
 
 The installed boot menu has an RBI OS `linux-cachyos` entry and the RBI Kernel 0.1.5 bare-metal shell entry. A distinct `linux-rbios` entry is added when both its kernel and initramfs are installed; the RBI package repository currently does not publish that kernel, so it does not appear in a normal install yet. The separate CachyOS live image still uses its upstream live boot flow.
 
