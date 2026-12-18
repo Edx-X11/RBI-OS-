@@ -17,10 +17,10 @@ public final class SoftwareHub extends JFrame {
         SYSTEM("System · Arch / CachyOS / RBI"), AUR("AUR · Shelly"), FLATPAK("Flatpak · Flathub"), SNAP("Snap");
         final String label; Source(String value){label=value;} public String toString(){return label;}
     }
-    private record App(String name,String version,String description,String id,boolean installed){}
+    private record App(String name,String version,String description,String id,boolean installed,String repository){}
     private final JComboBox<Source> source=new JComboBox<>(Source.values());
     private final JTextField query=new JTextField();
-    private final DefaultTableModel model=new DefaultTableModel(new String[]{"Application","Version","Details","Installed"},0){public boolean isCellEditable(int r,int c){return false;}};
+    private final DefaultTableModel model=new DefaultTableModel(new String[]{"Application","Version","Details","Source","Installed"},0){public boolean isCellEditable(int r,int c){return false;}};
     private final JTable table=new JTable(model);
     private final JTextArea log=new JTextArea(6,50);
     private final JLabel status=new JLabel("  Search the repositories to get started.");
@@ -64,33 +64,33 @@ public final class SoftwareHub extends JFrame {
             if(addFlathub&&JOptionPane.showConfirmDialog(this,"Flathub is not configured. Add it for your user so the Hub can search and install apps?","Set up Flathub",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;}
         final boolean configure=addFlathub; busy(true,"Searching "+s.label+" for “"+q+"”…");
         new SwingWorker<List<App>,Void>(){protected List<App> doInBackground()throws Exception{if(configure)command(List.of("flatpak","remote-add","--user","--if-not-exists","flathub","https://dl.flathub.org/repo/flathub.flatpakrepo"));return find(s,q);}
-            protected void done(){try{results=get();model.setRowCount(0);for(App a:results)model.addRow(new Object[]{a.name,a.version,a.description,a.installed?"Yes":""});setStatus(results.size()+" result(s) from "+s.label+".");}
+            protected void done(){try{results=get();model.setRowCount(0);for(App a:results)model.addRow(new Object[]{a.name,a.version,a.description,a.repository,a.installed?"Yes":""});setStatus(results.size()+" result(s) from "+s.label+".");}
                 catch(Exception ex){error("Search failed",rootMessage(ex));}finally{busy(false,null);}}}.execute();
     }
     private List<App> find(Source s,String q)throws Exception{return switch(s){case SYSTEM->findSystem(q);case AUR->findAur(q);case FLATPAK->findFlatpak(q);case SNAP->findSnap(q);};}
     private List<App> findSystem(String q)throws Exception{
         List<String> lines=command(List.of("pacman","-Ss",q));List<App> found=new ArrayList<>();Pattern p=Pattern.compile("^([^/\\s]+)/([^\\s]+)\\s+([^\\s]+)(?:\\s+\\[installed(?:[^]]*)])?.*$");
-        for(int i=0;i<lines.size();i++){Matcher m=p.matcher(lines.get(i));if(m.matches())found.add(new App(m.group(2),m.group(3),i+1<lines.size()?lines.get(i+1).trim():"",m.group(2),lines.get(i).contains("[installed")));}return found;
+        for(int i=0;i<lines.size();i++){Matcher m=p.matcher(lines.get(i));if(m.matches())found.add(new App(m.group(2),m.group(3),i+1<lines.size()?lines.get(i+1).trim():"",m.group(2),lines.get(i).contains("[installed"),m.group(1)));}return found;
     }
     private List<App> findAur(String q)throws Exception{
         if(!has("shelly"))throw new IOException("Shelly is not installed; the AUR source needs the Shelly CLI.");
         String json=String.join("\n",command(List.of("shelly","--json","search","aur",q)));Matcher objects=Pattern.compile("\\{[^{}]*\\}").matcher(json);List<App> found=new ArrayList<>();
         while(objects.find()){String o=objects.group(),name=jsonField(o,"Name");if(name==null||name.isBlank())continue;String ver=jsonField(o,"Version"),desc=jsonField(o,"Description");boolean installed=false;
-            try{installed=!command(List.of("pacman","-Qm",name)).isEmpty();}catch(Exception ignored){}found.add(new App(name,ver==null?"":ver,desc==null?"":desc,name,installed));}return found;
+            try{installed=!command(List.of("pacman","-Qm",name)).isEmpty();}catch(Exception ignored){}found.add(new App(name,ver==null?"":ver,desc==null?"":desc,name,installed,"AUR"));}return found;
     }
     private List<App> findFlatpak(String q)throws Exception{
         List<String> lines=command(List.of("flatpak","search","--columns=application,name,description,remotes",q));List<App> found=new ArrayList<>();
         for(String line:lines){String[] c=line.split("\\t",4);if(c.length<2||c[0].equalsIgnoreCase("application"))continue;String id=c[0].trim();if(id.isEmpty()||!id.contains("."))continue;
-            found.add(new App(c[1].trim(),c.length>3?c[3].trim():"Flathub",c.length>2?c[2].trim():"",id,installed("flatpak",List.of("list","--app","--columns=application"),id)));}return found;
+            found.add(new App(c[1].trim(),c.length>3?c[3].trim():"Flathub",c.length>2?c[2].trim():"",id,installed("flatpak",List.of("list","--app","--columns=application"),id),c.length>3?c[3].trim():"Flathub"));}return found;
     }
     private List<App> findSnap(String q)throws Exception{
-        List<App> found=new ArrayList<>();for(String line:command(List.of("snap","find",q))){String t=line.trim();if(t.isEmpty()||t.startsWith("Name ")||t.startsWith("No snaps"))continue;String[] c=t.split("\\s{2,}");if(c.length>1&&!c[0].equalsIgnoreCase("name"))found.add(new App(c[0],c[1],c.length>2?c[2]:"",c[0],installed("snap",List.of("list"),c[0])));}return found;
+        List<App> found=new ArrayList<>();for(String line:command(List.of("snap","find",q))){String t=line.trim();if(t.isEmpty()||t.startsWith("Name ")||t.startsWith("No snaps"))continue;String[] c=t.split("\\s{2,}");if(c.length>1&&!c[0].equalsIgnoreCase("name"))found.add(new App(c[0],c[1],c.length>2?c[2]:"",c[0],installed("snap",List.of("list"),c[0]),"Snap Store"));}return found;
     }
     private boolean installed(String exe,List<String> args,String id){try{List<String> c=new ArrayList<>();c.add(exe);c.addAll(args);return command(c).stream().anyMatch(x->x.trim().equals(id)||x.trim().startsWith(id+" "));}catch(Exception ignored){return false;}}
 
     private void packageAction(boolean uninstall){int row=table.getSelectedRow();if(row<0||row>=results.size())return;App a=results.get(table.convertRowIndexToModel(row));Source s=(Source)source.getSelectedItem();String verb=uninstall?"Remove":"Install";
         String preview=switch(s){case SYSTEM->"pkexec pacman "+(uninstall?"-Rns ":"-S --needed ")+a.id;case AUR->"konsole --separate --hold -e shelly "+(uninstall?"remove aur ":"install aur ")+a.id;case FLATPAK->"flatpak "+(uninstall?"uninstall --user ":"install --user flathub ")+a.id;case SNAP->"pkexec snap "+(uninstall?"remove ":"install ")+a.id;};
-        if(JOptionPane.showConfirmDialog(this,verb+" “"+a.name+"” from "+s.label+"?\n\nPackage: "+a.id+"\nCommand: "+preview+"\n\nReview the package manager prompts before confirming.",verb+" application",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
+        if(JOptionPane.showConfirmDialog(this,verb+" “"+a.name+"” from "+s.label+" · "+a.repository+"?\n\nPackage: "+a.id+"\nCommand: "+preview+"\n\nReview the package manager prompts before confirming.",verb+" application",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
         busy(true,verb+"ing "+a.name+"…");log.setText("$ "+preview+"\n");
         new SwingWorker<List<String>,Void>(){protected List<String> doInBackground()throws Exception{return operate(s,a,uninstall);}protected void done(){try{log.append(String.join("\n",get())+"\nCompleted.\n");setStatus(a.name+" operation completed.");search();}catch(Exception ex){log.append(rootMessage(ex)+"\n");setStatus("Operation failed; see Activity.");}finally{busy(false,null);}}}.execute();
     }
