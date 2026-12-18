@@ -1,6 +1,26 @@
 # Getting Started
 
-The quickest way to meet the RBI Kernel is in a virtual machine: download one file, run one command, and you're at
+This repository has two ways to try RBI OS: the freestanding RBI Kernel in a virtual machine, and an in-development CachyOS-based desktop profile. The kernel path below is the one with existing QEMU BIOS/UEFI boot checks.
+
+## Build the CachyOS desktop image
+
+On an Arch or CachyOS build host, validate the profile first. This check does not need root, network access, or `mkarchiso`:
+
+```sh
+bash iso/build-cachyos.sh --validate
+```
+
+To build the ISO, install `archiso`, `git`, `curl`, Java 21, `shellcheck`, and the CachyOS image dependencies, then run:
+
+```sh
+sudo bash iso/build-cachyos.sh out-cachyos
+```
+
+The profile layers RBI branding, RBiPlaneDE packages, the Software Hub, and Calamares configuration over the pinned CachyOS desktop image. Calamares defaults automatic disk formatting to Btrfs and Limine, with Snapper snapshot support. The CachyOS ISO and installed-system boot need Linux-host UEFI and BIOS VM checks before this should be used as a production installer. See [[RBI OS Distribution|RBI-OS-Distribution]] for the package sources and boot-entry details.
+
+## Try the RBI Kernel
+
+The quickest verified path to meet the RBI Kernel is in a virtual machine: download one file, run one command, and you're at
 the `rbi>` prompt. Nothing on your computer changes.
 
 ## 1. Download the image

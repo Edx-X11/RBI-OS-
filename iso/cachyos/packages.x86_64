@@ -1,0 +1,15 @@
+# RBI OS additions to the upstream CachyOS desktop profile.
+rbi-desktop
+rbi-kernel
+sddm
+qt6-tools
+jre-openjdk
+shelly
+flatpak
+snapd
+limine
+limine-snapper-sync
+limine-mkinitcpio-hook
+cachyos-snapper-support
+snapper
+btrfs-progs

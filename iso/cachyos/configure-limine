@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+template=/usr/share/rbi-os/limine.conf
+target=/boot/limine.conf
+root_uuid="$(findmnt -no UUID /)"
+[[ -n "$root_uuid" ]] || { echo "Could not determine installed root UUID" >&2; exit 1; }
+install -D -m 0644 "$template" "$target"
+sed -i "s/@ROOT_UUID@/$root_uuid/g" "$target"
+
+# Keep a real second entry only when the optional linux-rbios kernel is installed.
+if [[ -e /boot/vmlinuz-linux-rbios && -e /boot/initramfs-linux-rbios.img ]]; then
+    sed -i 's|^#\(/RBI OS (linux-rbios)\)|\1|; s|^#\(    protocol: linux\)$|\1|; s|^#\(    path: boot():/vmlinuz-linux-rbios\)$|\1|; s|^#\(    cmdline:.*\)$|\1|; s|^#\(    module_path:.*linux-rbios.*\)$|\1|' "$target"
+fi
+if [[ -e /etc/limine-snapper-sync.conf ]]; then
+    sed -i 's/^TARGET_OS_NAME=".*"/TARGET_OS_NAME="RBI OS"/' /etc/limine-snapper-sync.conf
+fi
+systemctl enable limine-snapper-sync.service

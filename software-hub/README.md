@@ -1,23 +1,21 @@
 # RBI OS Software Hub
 
-The first Software Hub implementation is a small Java desktop app styled with the E_DX Rose palette. It is bundled
-into the CachyOS live image, copied into the installed system by Calamares, and runs on the OpenJDK runtime. The build needs a Java 21+ JDK (`javac` and `jar`) on the Arch/CachyOS machine that builds the ISO.
+The Software Hub is a Rose-themed Java 21 desktop app bundled into the CachyOS live profile and copied into the installed system by Calamares. It uses the package manager for each source rather than a separate package database.
 
-## Sources
+## Sources and catalog
 
-- System repositories: Arch or CachyOS sync databases and the RBI `[rbi]` repository, searched with `pacman -Ss`.
-- AUR: searched and installed with CachyOS Shelly CLI. AUR builds open in a terminal so the user can review the build prompts.
-- Flatpak: searches configured remotes and installs into the current user from Flathub.
-- Snap: uses the installed `snap` client. Snap support must be set up on the system first.
+- **System repositories**: Arch, CachyOS, and RBI repositories, searched with `pacman`.
+- **AUR**: searched and installed with CachyOS Shelly. Builds open in a terminal so package build prompts remain reviewable.
+- **Flatpak**: searches configured remotes and installs for the current user from Flathub.
+- **Snap**: checks `snapd.socket` during browsing/installing and displays an **Enable Snap Service** action if it is inactive. The action asks for confirmation and uses PolicyKit.
 
-Every install, removal and update action shows the selected package, source and command for confirmation. Pacman and
-Snap uses PolicyKit (`pkexec`); AUR actions run through Shelly in a reviewable terminal; Flatpak actions are per-user.
+Featured sections cover **RBIndustries Suite**, **Gaming & VR**, and **Creation & Media**. Catalog suggestions depend on enabled repositories and package availability. Search results show repository badges and version. Package size is shown when the source provides it; otherwise the Hub labels it “Not reported”. Every package operation shows a confirmation with the selected package, source, and command.
 
-## Build
+## Build and test
 
 ```sh
-bash software-hub/build.sh /tmp/rbi-software-hub.jar
+bash build.sh /tmp/rbi-software-hub.jar
+mvn test
 ```
 
-The CachyOS ISO builder compiles the app and installs its launcher and desktop entry into the live system. Calamares copies the Hub into the installed system. The Hub
-uses each source's own package manager and never keeps a separate package database.
+JUnit 5 tests exercise badge parsing, package-manager argument generation, and Snap service state using an injected command runner. They do not require root, a package manager, or live repository calls.

@@ -6,38 +6,33 @@
 
 **[os.etworks.xyz](https://os.etworks.xyz/)** · [Wiki](https://github.com/Edx-X11/RBI-OS-/wiki) · [Releases](https://github.com/Edx-X11/RBI-OS-/releases) · written in [RBIScript](https://script.etworks.xyz/)
 
-RBI OS is RBIndustries' operating system. This repo holds two parts of it:
+RBI OS is RBIndustries' operating system. This repository contains both a CachyOS-based desktop distribution foundation and a freestanding kernel written in RBIScript.
 
-- **`kernel/`: the RBI Kernel**, a kernel written in [RBIScript](https://github.com/Edx-X11/RBIScript) and compiled
-  to machine code by `rbis build`. It boots through Limine on UEFI and BIOS machines. In RBI OS it'll appear in the
-  boot menu as the **RBI Kernel shell**, a built-in diagnostics tool, and it's where RBIScript grows towards
-  running a whole system by itself.
-- **`iso/`: RBI OS live**, a preview of the distribution: KDE Plasma with [RBiPlaneDE](https://github.com/Edx-X11/RBiPlaneDE),
-  [RB-Term](https://github.com/Edx-X11/-RB-Term), [RB-Files](https://github.com/Edx-X11/RB-Files) and the RBI apps
-  from the [RBI packages](https://packages.etworks.xyz/), on Arch Linux, with **Install RBI OS** on the desktop.
-  Built with archiso and booted to the desktop in QEMU by CI. See [the live ISO](#rbi-os-live).
+## RBI OS desktop distribution
 
-## RBI OS live
+The Linux distribution is based on CachyOS and Arch. Its custom desktop is [RBiPlaneDE](https://github.com/Edx-X11/RBiPlaneDE), with [RB-Term](https://github.com/Edx-X11/-RB-Term), [RB-Files](https://github.com/Edx-X11/RB-Files), RBIScript, and other apps delivered through the [RBI package repository](https://github.com/Edx-X11/rbi-packages). The Rose-themed **Software Hub** integrates RBI/CachyOS/Arch repositories, AUR through Shelly, Flatpak, and Snap.
 
-![RBI OS live: the RBiPlaneDE desktop with Install RBI OS, RB-Term, RB-Files and Firefox on the taskbar](docs/screenshot-live.png)
+The CachyOS live-image profile and Calamares installer overlay are under `iso/cachyos/`. It configures Limine, a Btrfs-first installer with Snapper support, an RBI Kernel boot entry, and the Hub desktop launcher. The optional `linux-rbios` entry appears only when that kernel is installed; the RBI package repository does not currently publish that desktop kernel. The CachyOS image itself still needs Linux-host build and live/installed VM boot checks before it can be treated as a release-ready installer.
 
-<sub>Taken by CI, booting the ISO in QEMU on UEFI.</sub>
+On an Arch or CachyOS build host, run the offline checks with:
 
-A live ISO: boot it from a USB stick or in a virtual machine and you're straight into KDE Plasma, dressed in
-RBiPlaneDE, with RB-Term, RB-Files, RBIScript, EDX Quill, RBI Crate, Firefox, and **Install RBI OS** on the desktop.
-That runs [E_DX's install script](https://github.com/Edx-X11/E_DX-s-Arch-install-Script), which installs Arch Linux
-with Plasma and the RBI apps onto a disk you choose (wiping it; it asks first).
-
-```
-iso/build.sh        archiso's releng profile + the [rbi] repo, Plasma, RBiPlaneDE, the live user, RBI branding
-iso/boot_test.py    boots the ISO in QEMU on BIOS and UEFI until the desktop draws in E_DX Rose
+```sh
+bash iso/build-cachyos.sh --validate
 ```
 
-Download it from the newest `live-…` [pre-release](https://github.com/Edx-X11/RBI-OS-/releases). It's a preview:
-it runs Arch's own kernel and repositories; linux-rbios, CachyOS's repositories and the Calamares installer come
-later. The [Live ISO](https://github.com/Edx-X11/RBI-OS-/wiki/Live-ISO) wiki page has the details.
+Build the ISO as root with `archiso`, Git, curl, a Java 21 JDK, `shellcheck`, and the CachyOS/Arch image dependencies installed:
+
+```sh
+sudo bash iso/build-cachyos.sh out-cachyos
+```
+
+The builder pins the upstream CachyOS profile and Calamares revision. The older Arch live preview is still available from the [pre-releases](https://github.com/Edx-X11/RBI-OS-/releases); its installer remains E_DX's Arch install script and its QEMU workflow is separate from the CachyOS profile.
+
+More detail: [RBI OS distribution](https://github.com/Edx-X11/RBI-OS-/wiki/RBI-OS-Distribution), [live ISO](https://github.com/Edx-X11/RBI-OS-/wiki/Live-ISO), and [Software Hub](software-hub/README.md).
 
 ## The RBI Kernel
+
+The latest published RBI Kernel release is **v0.1.5**. It is a freestanding `.rbis` bare-metal kernel, not the Linux kernel that runs the desktop distribution.
 
 ```
 power on

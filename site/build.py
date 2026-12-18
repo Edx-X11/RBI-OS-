@@ -40,9 +40,9 @@ GUIDE = [  # (wiki file, page, nav title, description, group)
     ("Secure-Boot.md", "secure-boot.html", "Secure Boot",
      "Sign the RBI Kernel image for PCs with Secure Boot on: hash-pinned kernel and config, a signed Limine.", "The RBI Kernel"),
     ("RBI-OS-Distribution.md", "distribution.html", "RBI OS distribution",
-     "The desktop OS: what's in RBI OS live today, what comes later (linux-rbios, CachyOS, the Software Hub), and how RBIScript fits in.", "Project"),
+     "The CachyOS-based desktop profile, Limine and Btrfs installer defaults, Software Hub sources, and verification status.", "Project"),
     ("Live-ISO.md", "live.html", "RBI OS live",
-     "The live ISO: KDE Plasma with RBiPlaneDE, RB-Term and RB-Files. Try it, install it, and how it's built and tested.", "Project"),
+     "The Arch-based live preview, how its installer works, and how it differs from the CachyOS profile.", "Project"),
     ("Roadmap.md", "roadmap.html", "Roadmap",
      "What's done and what's next for the RBI Kernel and RBI OS, one tested step at a time.", "Project"),
     ("FAQ.md", "faq.html", "FAQ",
@@ -348,9 +348,10 @@ def home(rel: dict | None, shots: dict, serial: str | None) -> str:
 <section class="band" aria-labelledby="os">
   <h2 id="os">And RBI OS</h2>
   <p class="lede">RBI OS is the desktop operating system this kernel belongs to: CachyOS and Arch underneath,
-  the RBiPlaneDE desktop and E_DX's apps. <strong>RBI OS live</strong>, a preview ISO, already boots KDE Plasma with
-  RBiPlaneDE, RB-Term and RB-Files and installs it with E_DX's install script; linux-rbios and CachyOS come later.
-  <a href="live.html">RBI OS live</a> · <a href="distribution.html">The plan</a>.</p>
+  the RBiPlaneDE desktop, E_DX's apps, and a Rose-themed Software Hub. The CachyOS/Calamares ISO profile is in active
+  development and needs its Linux-host build and installed VM checks. The separately published Arch live preview
+  still installs with E_DX's Arch script. <a href="live.html">Arch live preview</a> ·
+  <a href="distribution.html">CachyOS distribution profile</a>.</p>
 </section>
 
 <section class="band end" aria-labelledby="next">
