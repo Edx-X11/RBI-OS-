@@ -12,7 +12,7 @@ VRChat out of the box. Its parts:
 | linux-rbios | *later*: the kernel that runs the desktop, CachyOS's kernel with RBI settings, rebuilt automatically when CachyOS updates. The live ISO uses Arch's `linux` for now |
 | RBiPlaneDE | **in the live ISO**: KDE Plasma with E_DX Rose and Rose Dawn themes, Windows 7 Aero-style glass, optional tiling |
 | The [RBI packages](https://packages.etworks.xyz/) | **working**: the `rbi` pacman repository everything installs and updates from; its packages target both Arch Linux and CachyOS |
-| RBI OS Software Hub | *planned*: a first-party store for CachyOS and RBI packages, AUR, Flatpak and Snap |
+| RBI OS Software Hub | *early implementation*: a Rose-themed app for system repositories, AUR, Flatpak and Snap |
 | RB-Term, RB-Files | **in the live ISO**: RBI OS's own terminal and file manager |
 | E_DX's apps | **in the live ISO**: RBIScript, EDX Quill, RBI Crate, the RBI archive tool, gromfetch and E_DX Rose |
 | The installer | *for now*, E_DX's Arch install script from the Arch preview; *in progress*, a Rose-branded Calamares path in the CachyOS image, pending Linux build and virtual-machine checks |
@@ -20,7 +20,7 @@ VRChat out of the box. Its parts:
 ## Linux distribution setup
 
 The CachyOS path builds on CachyOS's own live-image profile and installer components, then adds the RBI desktop
-packages and RBiPlaneDE configuration. `iso/build-cachyos.sh` is the starting build path; it pins the upstream
+packages, RBiPlaneDE configuration and the initial Software Hub. Calamares copies the Hub into the installed system. `iso/build-cachyos.sh` is the starting build path; it pins the upstream
 CachyOS profile and layers on the RBI packages. The profile includes a Rose-branded Calamares launcher and a local
 installer package manifest that selects RBI OS apps while preserving CachyOS kernel and hardware groups. This is
 still an early integration and needs a Linux build plus UEFI/BIOS virtual-machine checks. The existing Arch-based image stays available as the known-good
@@ -30,10 +30,11 @@ The desktop pieces are already packaged: `rbi-desktop` installs RBiPlaneDE, RB-T
 RBI apps from the `rbi` repository. The current setup work is therefore the system image, hardware defaults,
 installation flow, Software Hub, and first-run experience; it does not need to repackage those applications.
 
-The Software Hub will provide one Rose-themed interface for searching, installing, updating, and removing software
-from the CachyOS/Arch repositories, the RBI repository, AUR, Flatpak (including Flathub), and Snap. It will show the
-source and package details before installing. Package operations will use the system package tools and an AUR helper
-rather than maintaining a second package database.
+The Software Hub has an initial Rose-themed desktop app under `software-hub/`. It searches Arch/CachyOS and RBI
+repositories, AUR through CachyOS Shelly, Flathub, and Snap. Install, removal, and update actions show
+the source and exact package identifier before using the existing package tools. It is bundled into the CachyOS image;
+Snap and AUR sources require their system helper to be configured. This first version needs broader package result
+coverage and Linux desktop checks before it is ready for release.
 
 The first-run experience will take cues from [RebornOS](https://rebornos.org/): guided setup, helpful links, and
 choices that let people opt out of optional apps. Hardware and kernel tools will take cues from
@@ -48,7 +49,7 @@ and optional package selection. It will install the same tested system. Desktop,
 welcome experience, and installer will share the E_DX Rose visual language. Until the installer has passed
 virtual-machine checks, the CachyOS image remains a live preview and must not claim to install RBI OS.
 
-To build the CachyOS-based preview on an Arch or CachyOS host with `archiso`, `git`, `squashfs-tools`, and `grub`:
+To build the CachyOS-based preview on an Arch or CachyOS host with `archiso`, `git`, `squashfs-tools`, `grub`, and a Java 21+ JDK:
 
 ```sh
 sudo bash iso/build-cachyos.sh out-cachyos

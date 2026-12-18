@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=RBI OS Software Hub
+GenericName=Software Manager
+Comment=Find and manage software from RBI OS sources
+Exec=/usr/local/bin/rbi-software-hub
+Icon=rbi-os
+Terminal=false
+Categories=System;PackageManager;
+Keywords=software;packages;apps;flatpak;snap;aur;

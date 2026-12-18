@@ -17,7 +17,7 @@ if [ "$(id -u)" -ne 0 ]; then
     echo "Run this script as root (archiso needs root)." >&2
     exit 1
 fi
-for tool in git realpath mkarchiso; do
+for tool in git realpath mkarchiso javac jar; do
     command -v "$tool" >/dev/null || { echo "Missing build tool: $tool" >&2; exit 1; }
 done
 
@@ -37,6 +37,7 @@ mkdir -p "$profile/airootfs/etc/rbi-os/calamares/modules" \
     "$profile/airootfs/etc" \
     "$profile/airootfs/usr/share/calamares/branding/rbi-os" \
     "$profile/airootfs/usr/share/pixmaps" \
+    "$profile/airootfs/usr/share/rbi-os/software-hub" \
     "$profile/airootfs/usr/share/applications" \
     "$profile/airootfs/home/liveuser/Desktop"
 sed 's/branding: cachyos$/branding: rbi-os/' "$calamares_source/settings_online.conf" \
@@ -46,6 +47,8 @@ sed 's/branding: cachyos$/branding: rbi-os/' "$calamares_source/settings_online.
 netinstall_source="$calamares_source/src/modules/netinstall/netinstall.yaml"
 netinstall_target="$profile/airootfs/etc/calamares/modules/netinstall.yaml"
 netinstall_conf="$profile/airootfs/etc/calamares/modules/netinstall.conf"
+shellprocess_source="$calamares_source/src/modules/shellprocess/shellprocess-before-online.conf"
+shellprocess_conf="$profile/airootfs/etc/calamares/modules/shellprocess-before-online.conf"
 test -f "$netinstall_source" || { echo "Missing CachyOS netinstall package list: $netinstall_source" >&2; exit 1; }
 cp "$netinstall_source" "$netinstall_target"
 sed -i \
@@ -62,6 +65,9 @@ cat >> "$netinstall_target" <<'GROUPS'
      - rbi-desktop
      - rbi-kernel
      - sddm
+     - jre-openjdk
+     - shelly
+     - flatpak
 GROUPS
 if [ -f "$calamares_source/src/modules/netinstall/netinstall.conf" ]; then
     cp "$calamares_source/src/modules/netinstall/netinstall.conf" "$netinstall_conf"
@@ -73,6 +79,15 @@ fi
 sed -i 's|^groupsUrl:.*|groupsUrl: file:///etc/calamares/modules/netinstall.yaml|' "$netinstall_conf"
 cp "$netinstall_target" "$profile/airootfs/etc/rbi-os/calamares/modules/netinstall.yaml"
 cp "$netinstall_conf" "$profile/airootfs/etc/rbi-os/calamares/modules/netinstall.conf"
+test -f "$shellprocess_source" || { echo "Missing CachyOS before-online shellprocess config: $shellprocess_source" >&2; exit 1; }
+cp "$shellprocess_source" "$shellprocess_conf"
+cat >> "$shellprocess_conf" <<'RBI_HUB'
+    - command: "install -D -m 644 /usr/share/rbi-os/software-hub/software-hub.jar ${ROOT}/usr/share/rbi-os/software-hub/software-hub.jar"
+    - command: "install -D -m 755 /usr/local/bin/rbi-software-hub ${ROOT}/usr/local/bin/rbi-software-hub"
+    - command: "install -D -m 644 /usr/share/applications/rbi-software-hub.desktop ${ROOT}/usr/share/applications/rbi-software-hub.desktop"
+    - command: "install -D -m 644 /usr/share/pixmaps/rbi-os.png ${ROOT}/usr/share/pixmaps/rbi-os.png"
+RBI_HUB
+cp "$shellprocess_conf" "$profile/airootfs/etc/rbi-os/calamares/modules/shellprocess-before-online.conf"
 
 # CachyOS copies this file into the target pacman.conf before online package installation.
 cat >> "$profile/airootfs/etc/pacman-more.conf" <<'RBI_REPO'
@@ -88,6 +103,13 @@ cp "$here/../site/static/edx-logo.png" "$profile/airootfs/usr/share/calamares/br
 cp "$here/../site/static/edx-logo.png" "$profile/airootfs/usr/share/calamares/branding/rbi-os/icon.png"
 cp "$here/../docs/screenshot-live.png" "$profile/airootfs/usr/share/calamares/branding/rbi-os/welcome.png"
 cp "$here/../site/static/edx-logo.png" "$profile/airootfs/usr/share/pixmaps/rbi-os.png"
+bash "$here/../software-hub/build.sh" "$work/software-hub/software-hub.jar"
+cp "$work/software-hub/software-hub.jar" "$profile/airootfs/usr/share/rbi-os/software-hub/software-hub.jar"
+cp "$here/../software-hub/rbi-software-hub" "$profile/airootfs/usr/local/bin/rbi-software-hub"
+cp "$here/../software-hub/rbi-software-hub.desktop" \
+    "$profile/airootfs/usr/share/applications/rbi-software-hub.desktop"
+cp "$here/../software-hub/rbi-software-hub.desktop" \
+    "$profile/airootfs/home/liveuser/Desktop/rbi-software-hub.desktop"
 cp "$here/cachyos/install-rbi-os" "$profile/airootfs/usr/local/bin/install-rbi-os"
 cp "$here/cachyos/install-rbi-os.desktop" \
     "$profile/airootfs/usr/share/applications/install-rbi-os.desktop"
@@ -100,6 +122,8 @@ cat >> "$profile/packages_desktop.x86_64" <<'PACKAGES'
 sddm
 qt6-tools
 jre-openjdk
+shelly
+flatpak
 rbi-desktop
 rbi-kernel
 PACKAGES
@@ -161,11 +185,16 @@ cat >> "$profile/profiledef.sh" <<'PERMS'
 file_permissions+=(
   ["/etc/sudoers.d/rbi-live"]="0:0:440"
   ["/usr/local/bin/install-rbi-os"]="0:0:755"
+  ["/usr/local/bin/rbi-software-hub"]="0:0:755"
   ["/usr/local/bin/rbi-live-setup"]="0:0:755"
   ["/usr/share/applications/install-rbi-os.desktop"]="0:0:644"
+  ["/usr/share/applications/rbi-software-hub.desktop"]="0:0:644"
+  ["/home/liveuser/Desktop/rbi-software-hub.desktop"]="1000:1000:644"
+  ["/usr/share/rbi-os/software-hub/software-hub.jar"]="0:0:644"
   ["/home/liveuser/Desktop/install-rbi-os.desktop"]="1000:1000:644"
   ["/etc/rbi-os/calamares/modules/netinstall.yaml"]="0:0:644"
   ["/etc/rbi-os/calamares/modules/netinstall.conf"]="0:0:644"
+  ["/etc/rbi-os/calamares/modules/shellprocess-before-online.conf"]="0:0:644"
 )
 PERMS
 

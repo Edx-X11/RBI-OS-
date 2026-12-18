@@ -21,4 +21,5 @@ printf 'RBI OS install started: %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> "
 sudo cp /etc/rbi-os/calamares/settings_online.conf /etc/calamares/settings.conf
 sudo cp /etc/rbi-os/calamares/modules/netinstall.yaml /etc/calamares/modules/netinstall.yaml
 sudo cp /etc/rbi-os/calamares/modules/netinstall.conf /etc/calamares/modules/netinstall.conf
+sudo cp /etc/rbi-os/calamares/modules/shellprocess-before-online.conf /etc/calamares/modules/shellprocess-before-online.conf
 exec pkexec-wrapper calamares -D6 >> "$log" 2>&1
