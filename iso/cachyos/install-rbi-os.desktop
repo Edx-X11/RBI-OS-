@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install RBI OS
+Comment=Install the Rose desktop on this computer
+Exec=/usr/local/bin/install-rbi-os
+Icon=rbi-os
+Terminal=false
+Categories=System;

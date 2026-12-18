@@ -1,0 +1,75 @@
+QWidget {
+    color: #f1dfe3;
+    background-color: #160c12;
+    selection-background-color: #c46b78;
+    selection-color: #0f080c;
+}
+
+QLabel {
+    color: #f1dfe3;
+    background: transparent;
+}
+
+QPushButton {
+    color: #fff4f6;
+    background-color: #331a26;
+    border: 1px solid #4a2735;
+    border-radius: 7px;
+    padding: 8px 16px;
+}
+
+QPushButton:hover {
+    color: #0f080c;
+    background-color: #e7a3ad;
+    border-color: #e7a3ad;
+}
+
+QPushButton:disabled {
+    color: #9e8c99;
+    background-color: #24131b;
+}
+
+QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QTextEdit {
+    color: #fff4f6;
+    background-color: #24131b;
+    border: 1px solid #4a2735;
+    border-radius: 5px;
+    padding: 5px 8px;
+}
+
+QTreeView, QListView, QTableView {
+    color: #f1dfe3;
+    background-color: #1c1017;
+    alternate-background-color: #24131b;
+    border: 1px solid #4a2735;
+    selection-background-color: #c46b78;
+    selection-color: #0f080c;
+}
+
+QHeaderView::section {
+    color: #f1dfe3;
+    background-color: #24131b;
+    border: 0;
+    border-bottom: 1px solid #4a2735;
+    padding: 6px;
+}
+
+QProgressBar {
+    color: #fff4f6;
+    background-color: #24131b;
+    border: 1px solid #4a2735;
+    border-radius: 5px;
+    text-align: center;
+}
+
+QProgressBar::chunk {
+    background-color: #c46b78;
+    border-radius: 4px;
+}
+
+QToolTip {
+    color: #fff4f6;
+    background-color: #331a26;
+    border: 1px solid #c46b78;
+    padding: 4px;
+}
