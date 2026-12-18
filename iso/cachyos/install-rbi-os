@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Start RBI OS's Rose-branded Calamares installer on the CachyOS live image.
+set -euo pipefail
+
+if [ ! -e /run/archiso ]; then
+    echo "Start the installer from the RBI OS live image." >&2
+    exit 1
+fi
+
+sudo rm -rf /etc/pacman.d/gnupg
+sudo pacman -Sy --noconfirm archlinux-keyring cachyos-keyring
+sudo pacman-key --init
+sudo pacman-key --populate archlinux cachyos
+timedatectl set-ntp true
+sudo pacman -Sy --noconfirm cachyos-calamares cachyos-installer-libs
+
+log="$HOME/rbi-os-install.log"
+mkdir -p "$(dirname "$log")"
+inxi -F > "$log" 2>&1 || true
+printf 'RBI OS install started: %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> "$log"
+sudo cp /etc/rbi-os/calamares/settings_online.conf /etc/calamares/settings.conf
+sudo cp /etc/rbi-os/calamares/modules/netinstall.yaml /etc/calamares/modules/netinstall.yaml
+sudo cp /etc/rbi-os/calamares/modules/netinstall.conf /etc/calamares/modules/netinstall.conf
+exec pkexec-wrapper calamares -D6 >> "$log" 2>&1

@@ -1,0 +1,35 @@
+---
+componentName: rbi-os
+welcomeStyleCalamares: false
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 1120px,720px
+windowPlacement: center
+sidebar: widget,left
+navigation: widget
+
+strings:
+    productName: RBI OS
+    shortProductName: RBI OS
+    version: rolling
+    shortVersion: rolling
+    versionedName: RBI OS
+    shortVersionedName: RBI OS
+    bootloaderEntryName: RBI OS
+    productUrl: https://os.etworks.xyz/
+    supportUrl: https://github.com/Edx-X11/RBI-OS-/issues
+    knownIssuesUrl: https://github.com/Edx-X11/RBI-OS-/wiki/FAQ
+
+images:
+    productLogo: logo.png
+    productIcon: icon.png
+    productWelcome: welcome.png
+
+style:
+   SidebarBackground: "#160c12"
+   SidebarText: "#f1dfe3"
+   SidebarTextCurrent: "#160c12"
+   SidebarBackgroundCurrent: "#e7a3ad"
+
+stylesheet: stylesheet.qss
+slideshow: ["welcome.png"]
