@@ -9,7 +9,7 @@
 # package lists.
 #
 # What it does, in the installer's order:
-#   1. GPT: a 1 GiB EFI system partition mounted at /boot (Limine's layout in CachyOS's installer), and Btrfs
+#   1. GPT: a 1 MiB BIOS boot partition, a 1 GiB EFI system partition mounted at /boot (Limine's layout in CachyOS's installer), and Btrfs
 #      with CachyOS's subvolumes (@, @home, @root, @srv, @cache, @tmp, @log)
 #   2. CachyOS's base packages and every package group ticked by default, Plasma, and the RBI OS desktop group,
 #      exactly the list tests/install_packages.py prints (the same list CI resolves before building the ISO)
@@ -38,30 +38,32 @@ say() { printf '\n==> %s\n' "$*"; }
 say "1. Partitions"
 rm -f "$img"
 truncate -s 32G "$img"
-sgdisk -Z -n 1:0:+1G -t 1:ef00 -c 1:"EFI system" -n 2:0:0 -t 2:8304 -c 2:"RBI OS" "$img" >/dev/null
+# (a 1 MiB BIOS boot partition too, so the same disk also boots on BIOS: Limine keeps its BIOS stage there)
+sgdisk -Z -n 1:0:+1M -t 1:ef02 -c 1:"BIOS boot" -n 2:0:+1G -t 2:ef00 -c 2:"EFI system" \
+    -n 3:0:0 -t 3:8304 -c 3:"RBI OS" "$img" >/dev/null
 loop="$(losetup -fP --show "$img")"
-for _ in $(seq 20); do [ -b "${loop}p2" ] && break; sleep 0.5; done
+for _ in $(seq 20); do [ -b "${loop}p3" ] && break; sleep 0.5; done
 # a container's /dev may not get the partition nodes on its own
-if [ ! -b "${loop}p2" ]; then
-    for n in 1 2; do
+if [ ! -b "${loop}p3" ]; then
+    for n in 1 2 3; do
         mm="$(cat "/sys/class/block/$(basename "$loop")p$n/dev")"
         mknod "${loop}p$n" b "${mm%%:*}" "${mm##*:}"
     done
 fi
-mkfs.fat -F 32 -n RBIOS-ESP "${loop}p1" >/dev/null
-mkfs.btrfs -q -f -L rbi-os "${loop}p2"
-mount "${loop}p2" "$mnt"
+mkfs.fat -F 32 -n RBIOS-ESP "${loop}p2" >/dev/null
+mkfs.btrfs -q -f -L rbi-os "${loop}p3"
+mount "${loop}p3" "$mnt"
 for sv in @ @home @root @srv @cache @tmp @log; do btrfs -q subvolume create "$mnt/$sv"; done
 umount "$mnt"
 opts=noatime,compress=zstd
-mount -o "subvol=/@,$opts" "${loop}p2" "$mnt"
+mount -o "subvol=/@,$opts" "${loop}p3" "$mnt"
 for pair in home:@home root:@root srv:@srv var/cache:@cache var/tmp:@tmp var/log:@log; do
     mkdir -p "$mnt/${pair%%:*}"
-    mount -o "subvol=/${pair##*:},$opts" "${loop}p2" "$mnt/${pair%%:*}"
+    mount -o "subvol=/${pair##*:},$opts" "${loop}p3" "$mnt/${pair%%:*}"
 done
 mkdir -p "$mnt/boot"
-mount "${loop}p1" "$mnt/boot"
-root_uuid="$(blkid -s UUID -o value "${loop}p2")"
+mount "${loop}p2" "$mnt/boot"
+root_uuid="$(blkid -s UUID -o value "${loop}p3")"
 
 say "2. Packages"
 pkgs="$(python3 "$here/../tests/install_packages.py" "$calamares/src/modules/netinstall/netinstall.yaml" \
