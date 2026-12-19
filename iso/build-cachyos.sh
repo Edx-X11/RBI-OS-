@@ -196,13 +196,11 @@ ln -sfn /usr/lib/systemd/system/sddm.service \
 ln -sfn /usr/lib/systemd/system/graphical.target \
     "$profile/airootfs/etc/systemd/system/default.target"
 
-# Give the ISO RBI OS names while retaining CachyOS's BIOS and UEFI boot entries.
+# RBI OS's names inside the ISO (its file name is set at the end: CachyOS's script expects its own iso_name).
 sed -i \
-    -e 's/^iso_name=.*/iso_name="rbi-os-cachyos"/' \
     -e "s/^iso_label=.*/iso_label=\"RBIOS_$(date -u +%Y%m)\"/" \
     -e 's|^iso_publisher=.*|iso_publisher="RBIndustries <https://os.etworks.xyz>"|' \
     -e 's/^iso_application=.*/iso_application="RBI OS live (CachyOS base)"/' \
-    -e "s/^iso_version=.*/iso_version=\"$version\"/" \
     "$profile/profiledef.sh"
 cat >> "$profile/profiledef.sh" <<'PERMS'
 file_permissions+=(
@@ -227,7 +225,9 @@ cd "$source_dir"
 ./buildiso.sh -p desktop -v -w
 mkdir -p "$out"
 # buildiso.sh writes to out/<profile>/
-find "$source_dir/out" -name '*.iso' -exec cp -a {} "$out/" \;
-ls "$out"/*.iso >/dev/null
+# CachyOS's script names the ISO its own way (and renames it after mkarchiso), so name it here
+built="$(find "$source_dir/out" -name '*.iso' | head -1)"
+[ -n "$built" ] || { echo "no ISO was built" >&2; exit 1; }
+cp -a "$built" "$out/rbi-os-cachyos-$version-x86_64.iso"
 (cd "$out" && sha256sum ./*.iso > SHA256SUMS)
 ls -lh "$out"
