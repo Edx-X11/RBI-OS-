@@ -28,7 +28,7 @@ validate() {
     bash -n "${scripts[@]}"
     if command -v shellcheck >/dev/null; then shellcheck "${scripts[@]}"; else echo "shellcheck not installed; bash syntax checks passed." >&2; fi
     for file in "$here/cachyos/branding/rbi-os/branding.desc" "$here/cachyos/branding/rbi-os/stylesheet.qss" \
-    "$here/cachyos/limine.conf" "$here/cachyos/packages.x86_64" "$here/cachyos/configure-limine" \
+    "$here/cachyos/packages.x86_64" "$here/cachyos/configure-limine" \
         "$here/cachyos/partition.conf" "$here/cachyos/mount.conf" "$here/cachyos/bootloader.conf" \
         "$here/cachyos/install-rbi-os" "$here/cachyos/install-rbi-os.desktop"; do
         [ -s "$file" ] || { echo "Missing required CachyOS profile file: $file" >&2; exit 1; }
@@ -36,9 +36,8 @@ validate() {
     for package in rbi-desktop rbi-kernel sddm jre-openjdk shelly flatpak snapd limine snapper limine-snapper-sync btrfs-progs snap-pac; do
         grep -Eq "^[[:space:]]*$package([[:space:]]|$)" "$here/cachyos/packages.x86_64" || { echo "Missing package in RBI profile list: $package" >&2; exit 1; }
     done
-    grep -q '^/RBI OS (linux-cachyos)$' "$here/cachyos/limine.conf"
-    grep -q '^/RBI Kernel 0.1.5 (Bare-Metal RBIScript Shell)$' "$here/cachyos/limine.conf"
-    grep -q 'protocol: limine' "$here/cachyos/limine.conf"
+    grep -q 'protocol: limine' "$here/cachyos/configure-limine"
+    bash "$here/../tests/configure_limine_test.sh"
     javac --release 21 -encoding UTF-8 -d "${TMPDIR:-/tmp}/rbi-hub-validate-$$" "$here/../software-hub"/src/*.java
     rm -rf -- "${TMPDIR:-/tmp}/rbi-hub-validate-$$"
     echo "CachyOS profile validation passed (no root, network, or mkarchiso required)."
@@ -173,8 +172,7 @@ cat > "$profile/airootfs/etc/calamares/modules/shellprocess-rbi-boot-entries.con
 dontChroot: true
 timeout: 120
 script:
-    - command: "install -D -m 0644 /usr/share/rbi-os/limine.conf ${ROOT}/usr/share/rbi-os/limine.conf"
-    - command: "install -D -m 0644 /usr/share/rbi-os/rbi-kernel-v0.1.5.elf ${ROOT}/boot/rbi-kernel-v0.1.5.elf"
+    - command: "install -D -m 0644 /usr/share/rbi-os/rbi-kernel.elf ${ROOT}/usr/share/rbi-os/rbi-kernel.elf"
     - command: "install -D -m 0755 /usr/local/bin/rbi-configure-limine ${ROOT}/usr/local/bin/rbi-configure-limine"
     - command: "chroot ${ROOT} /usr/local/bin/rbi-configure-limine"
 RBI_BOOT
@@ -186,12 +184,15 @@ cp "$here/cachyos/bootloader.conf" "$profile/airootfs/etc/calamares/modules/boot
 cp "$here/cachyos/partition.conf" "$profile/airootfs/etc/rbi-os/calamares/modules/partition.conf"
 cp "$here/cachyos/mount.conf" "$profile/airootfs/etc/rbi-os/calamares/modules/mount.conf"
 cp "$here/cachyos/bootloader.conf" "$profile/airootfs/etc/rbi-os/calamares/modules/bootloader.conf"
-cp "$here/cachyos/limine.conf" "$profile/airootfs/usr/share/rbi-os/limine.conf"
 cp "$here/cachyos/configure-limine" "$profile/airootfs/usr/local/bin/rbi-configure-limine"
 chmod 755 "$profile/airootfs/usr/local/bin/rbi-configure-limine"
-kernel_version="${RBI_KERNEL_VERSION:-v0.1.5}"
-curl -fL "https://github.com/Edx-X11/RBI-OS-/releases/download/${kernel_version}/rbi-kernel.elf" \
-    -o "$profile/airootfs/usr/share/rbi-os/rbi-kernel-v0.1.5.elf"
+# The RBI Kernel: the newest release, or RBI_KERNEL_VERSION (a tag such as v0.1.5).
+if [ -n "${RBI_KERNEL_VERSION:-}" ]; then
+    kernel_url="https://github.com/Edx-X11/RBI-OS-/releases/download/${RBI_KERNEL_VERSION}/rbi-kernel.elf"
+else
+    kernel_url="https://github.com/Edx-X11/RBI-OS-/releases/latest/download/rbi-kernel.elf"
+fi
+curl -fsSL "$kernel_url" -o "$profile/airootfs/usr/share/rbi-os/rbi-kernel.elf"
 
 # CachyOS copies this file into the target pacman.conf before online package installation.
 cat >> "$profile/airootfs/etc/pacman-more.conf" <<'RBI_REPO'
@@ -298,8 +299,7 @@ file_permissions+=(
   ["/usr/share/applications/rbi-software-hub.desktop"]="0:0:644"
   ["/home/liveuser/Desktop/rbi-software-hub.desktop"]="1000:1000:644"
   ["/usr/share/rbi-os/software-hub/software-hub.jar"]="0:0:644"
-  ["/usr/share/rbi-os/limine.conf"]="0:0:644"
-  ["/usr/share/rbi-os/rbi-kernel-v0.1.5.elf"]="0:0:644"
+  ["/usr/share/rbi-os/rbi-kernel.elf"]="0:0:644"
   ["/home/liveuser/Desktop/install-rbi-os.desktop"]="1000:1000:644"
   ["/etc/rbi-os/calamares/modules/netinstall.yaml"]="0:0:644"
   ["/etc/rbi-os/calamares/modules/netinstall.conf"]="0:0:644"
