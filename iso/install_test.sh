@@ -129,7 +129,7 @@ say "The boot menu"
 cat "$mnt/boot/limine.conf"
 grep -q '^interface_branding: RBI OS' "$mnt/boot/limine.conf"
 grep -q '^/RBI Kernel' "$mnt/boot/limine.conf"
-grep -q 'vmlinuz-linux-cachyos' "$mnt/boot/limine.conf"
+grep -q 'kernel-id=linux-cachyos' "$mnt/boot/limine.conf"
 echo "ok   Limine boots linux-cachyos and the RBI Kernel, under the RBI OS name"
 arch-chroot "$mnt" pacman -Q rbi-desktop rbiplanede rb-files rb-term sddm limine linux-cachyos
 df -h "$mnt" | tail -1
