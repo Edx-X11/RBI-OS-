@@ -39,7 +39,7 @@ jobs:
           python3 tests/calamares_setup_test.py /tmp/cachyos-calamares
       - name: Build the ISO (in Arch Linux, trusting CachyOS's signing keys)
         run: |
-          docker run --rm --privileged -v "$PWD:/src" -v /tmp/cachyos-calamares:/tmp/cachyos-calamares -w /src -e ISO_VERSION="$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}" \
+          docker run --rm --privileged -v "$PWD:/src" -v /tmp/cachyos-calamares:/tmp/cachyos-calamares -w /src -e USER=root -e ISO_VERSION="$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}" \
             ghcr.io/archlinux/archlinux:latest bash -euo pipefail -c '
               pacman -Syu --noconfirm --needed archiso mkinitcpio-archiso git squashfs-tools grub sudo jdk21-openjdk curl python python-yaml >/dev/null
               # CachyOS signs its packages (mkarchiso checks them against this keyring), and the installer
@@ -79,23 +79,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$ISO_SIZE" -ge 2147483648 ]; then
-            echo "::warning::The ISO is $((ISO_SIZE / 1048576)) MiB, over GitHub's 2 GiB limit for a release file, so it wasn't published."
-            exit 0
-          fi
           tag="cachyos-$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}"
+          iso_name=$(basename "$ISO")
           cd out-cachyos
           sha256sum ./*.iso > SHA256SUMS
           cp ../boot-test/bios-desktop.png live-desktop.png 2>/dev/null || true
+          files=("$iso_name")
+          get="Write \`$iso_name\` to a USB stick"
+          if [ "$ISO_SIZE" -ge 2147483648 ]; then
+            # GitHub takes files of up to 2 GiB: publish the ISO in parts, with how to join them
+            split -b 1900M -d -a 1 "$iso_name" "$iso_name.part"
+            sha256sum ./"$iso_name".part* >> SHA256SUMS
+            files=("$iso_name".part*)
+            get="Download every \`$iso_name.part…\` file and join them into \`$iso_name\`: on Linux or macOS \`cat $iso_name.part* > $iso_name\`, on Windows (Command Prompt) \`copy /b $(ls "$iso_name".part* | tr '\n' '+' | sed 's/+$//') $iso_name\`. Check it against \`SHA256SUMS\`, then write it to a USB stick"
+          fi
           cat > notes.md <<NOTES
           **RBI OS on CachyOS**: KDE Plasma with RBiPlaneDE, RB-Term, RB-Files and the RBI apps, on CachyOS's optimised kernels and repositories.
 
-          - Write \`$(basename "$ISO")\` to a USB stick (with Ventoy, Rufus in DD mode, or \`dd\`) and boot it, or try it in a virtual machine. You're logged straight in as the live user.
-          - **Install RBI OS** on the desktop starts CachyOS's Calamares installer in E_DX Rose. It needs the internet: it installs the newest packages, with RBI OS's desktop, Btrfs with snapshots, and the Limine boot menu (with the RBI Kernel as a second entry).
-          - Booted to the desktop in QEMU on BIOS and UEFI by CI before this was published.
+          - $get (with Ventoy, Rufus in DD mode, or \`dd\`) and boot it, or try it in a virtual machine. You're logged straight in as the live user.
+          - **Install RBI OS** on the desktop starts CachyOS's Calamares installer in E_DX Rose. It needs the internet: it installs the newest packages, with RBI OS's desktop, Btrfs with snapshots, and the Limine boot menu (with the RBI Kernel as another entry).
+          - Booted to the desktop in QEMU on BIOS and UEFI by CI before this was published. CI also installs RBI OS onto a disk the way the installer does and boots that to the desktop.
           NOTES
           sed -i 's/^          //' notes.md
-          gh release create "$tag" ./*.iso SHA256SUMS $(ls live-desktop.png 2>/dev/null) --repo "$GITHUB_REPOSITORY" \
+          gh release create "$tag" "${files[@]}" SHA256SUMS $(ls live-desktop.png 2>/dev/null) --repo "$GITHUB_REPOSITORY" \
             --title "RBI OS $(date -u +%Y.%m.%d) on CachyOS (preview)" --notes-file notes.md --prerelease
 
   install:
