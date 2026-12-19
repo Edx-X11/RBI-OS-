@@ -28,8 +28,13 @@ Each step boots in QEMU and proves itself with a `[PASS]` check on the serial po
 
 ## RBI OS distribution status
 
-The Arch-based live preview and RBI package repository exist. The CachyOS profile now contains the Rose Software Hub,
-Calamares/Btrfs/Limine configuration, and snapshot support setup. Next: build the CachyOS ISO on Linux, boot the live
-desktop on BIOS/UEFI, run the Calamares installer in disposable virtual machines, and fix issues found there. A
-separate `linux-rbios` desktop kernel depends on publishing and validating that package. See
-[[RBI OS Distribution|RBI-OS-Distribution]].
+Done: the CachyOS-based live ISO builds in CI; the installer is CachyOS's current Calamares, set up for RBI OS when it
+starts; every package it adds is checked to exist; and an installed RBI OS (installed the way the installer does it)
+boots from its own disk on UEFI and BIOS to the RBiPlaneDE desktop. See [[RBI OS Distribution|RBI-OS-Distribution]].
+
+Next:
+
+- run the real Calamares installer in a virtual machine, by hand, before calling a release stable
+- RBI OS's own name in `/etc/os-release` on installed systems (they say CachyOS today, as CachyOS's packages set it)
+- a smaller ISO, so it fits in one download
+- a separate `linux-rbios` desktop kernel, once it's packaged and tested

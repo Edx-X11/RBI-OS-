@@ -142,6 +142,8 @@ grep -q '^interface_branding: RBI OS' "$mnt/boot/limine.conf"
 grep -q '^/RBI Kernel' "$mnt/boot/limine.conf"
 grep -q 'kernel-id=linux-cachyos' "$mnt/boot/limine.conf"
 echo "ok   Limine boots linux-cachyos and the RBI Kernel, under the RBI OS name"
-arch-chroot "$mnt" pacman -Q rbi-desktop rbiplanede rb-files rb-term sddm limine linux-cachyos
+arch-chroot "$mnt" pacman -Q rbi-desktop rbi-os-settings rbiplanede rb-files rb-term sddm limine linux-cachyos
+echo "os-release: $(grep '^PRETTY_NAME=' "$mnt/etc/os-release") (from $(arch-chroot "$mnt" pacman -Qqo /usr/lib/os-release 2>/dev/null || echo '?'))"
+grep -m1 '^/' "$mnt/boot/limine.conf" | sed 's/^/first menu entry: /' 
 df -h "$mnt" | tail -1
 sync
