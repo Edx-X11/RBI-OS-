@@ -78,6 +78,7 @@ tail -3 "$img.pacstrap.log"
 grep -E '^(error|warning: .*failed)' "$img.pacstrap.log" || true
 cp /etc/pacman.conf "$mnt/etc/pacman.conf"
 genfstab -U "$mnt" >> "$mnt/etc/fstab"
+grep -v '^#' "$mnt/etc/fstab" | grep .
 
 say "3. Settings and a person"
 echo rbi-os > "$mnt/etc/hostname"
@@ -110,7 +111,7 @@ sed -i 's/^\(HOOKS=.*\) autodetect /\1 /' "$mnt/etc/mkinitcpio.conf"
 say "4. Limine, as CachyOS's installer sets it up"
 cat > "$mnt/etc/default/limine" <<CONF
 ESP_PATH="/boot"
-KERNEL_CMDLINE[default]+="root=UUID=$root_uuid rw rootflags=subvol=/@ quiet nowatchdog console=tty0 console=ttyS0,115200"
+KERNEL_CMDLINE[default]+="root=UUID=$root_uuid rw rootflags=subvol=/@ nowatchdog console=tty0 console=ttyS0,115200"
 BOOT_ORDER="*, *lts, *fallback, Snapshots"
 CONF
 arch-chroot "$mnt" limine-install --skip-uefi --fallback

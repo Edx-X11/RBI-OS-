@@ -156,9 +156,13 @@ try:
 finally:
     qemu.kill()
     qemu.wait()
-    tail = log_text().splitlines()[-25:]
+    lines = log_text().splitlines()
+    trouble = [l for l in lines if any(w in l for w in ("FAILED", "Failed to", "Dependency failed", "Timed out", "emergency", "error:", "ERROR"))]
+    if trouble:
+        print("--- what went wrong, from the serial log ---")
+        print("\n".join(trouble[:40]))
     print("--- last lines of the serial log ---")
-    print("\n".join(tail))
+    print("\n".join(lines[-25:]))
 
 print(f"{failures} check(s) failed" if failures else "All checks passed")
 sys.exit(1 if failures else 0)
