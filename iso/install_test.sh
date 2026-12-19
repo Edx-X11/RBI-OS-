@@ -136,6 +136,16 @@ install -D -m 0644 "${RBI_KERNEL_ELF:?set RBI_KERNEL_ELF to the RBI Kernel image
 install -D -m 0755 "$here/cachyos/configure-limine" "$mnt/usr/local/bin/rbi-configure-limine"
 arch-chroot "$mnt" /usr/local/bin/rbi-configure-limine
 
+say "A kernel update after install (limine-update, as the kernel's pacman hook runs it)"
+entries_before="$(grep -c '^ *//' "$mnt/boot/limine.conf")"
+if arch-chroot "$mnt" sh -c 'command -v limine-update' >/dev/null; then
+    arch-chroot "$mnt" limine-update > "$img.limine-update.log" 2>&1 || { tail -20 "$img.limine-update.log"; exit 1; }
+fi
+grep -q '^/+CachyOS' "$mnt/boot/limine.conf" && { echo "limine-update put the CachyOS name back" >&2; exit 1; }
+[ "$(grep -c '^ *//' "$mnt/boot/limine.conf")" = "$entries_before" ] || { echo "limine-update changed the kernel entries ($entries_before before)" >&2; exit 1; }
+grep -q '^/RBI Kernel' "$mnt/boot/limine.conf" || { echo "limine-update dropped the RBI Kernel" >&2; exit 1; }
+echo "ok   after an update the menu still says RBI OS, with the same kernels and the RBI Kernel"
+
 say "The boot menu"
 cat "$mnt/boot/limine.conf"
 grep -q '^interface_branding: RBI OS' "$mnt/boot/limine.conf"
@@ -144,6 +154,7 @@ grep -q 'kernel-id=linux-cachyos' "$mnt/boot/limine.conf"
 echo "ok   Limine boots linux-cachyos and the RBI Kernel, under the RBI OS name"
 arch-chroot "$mnt" pacman -Q rbi-desktop rbi-os-settings rbiplanede rb-files rb-term sddm limine linux-cachyos
 echo "os-release: $(grep '^PRETTY_NAME=' "$mnt/etc/os-release") (from $(arch-chroot "$mnt" pacman -Qqo /usr/lib/os-release 2>/dev/null || echo '?'))"
-grep -m1 '^/' "$mnt/boot/limine.conf" | sed 's/^/first menu entry: /' 
+grep -m1 '^/' "$mnt/boot/limine.conf" | sed 's/^/first menu entry: /'
+grep -q '^/+RBI OS$' "$mnt/boot/limine.conf"
 df -h "$mnt" | tail -1
 sync

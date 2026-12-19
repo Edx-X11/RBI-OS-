@@ -3,7 +3,7 @@
 #
 # CachyOS manages the kernel entries in limine.conf (limine-entry-tool, from /etc/default/limine) and the
 # snapshot entries (limine-snapper-sync), so this script only adds to that file and never rewrites it:
-#   - the RBI OS name on the boot menu,
+#   - the RBI OS name on the boot menu, and on the installed system's own entries,
 #   - a second entry for the RBI Kernel (a Limine-protocol kernel, so it needs Limine itself to boot it),
 #   - Snapper on the Btrfs root, if the installer hasn't set it up, so snapshots show in the menu.
 # Safe to run again: everything it adds, it adds once.
@@ -30,6 +30,10 @@ case "$esp" in */EFI) esp="$(dirname "$esp")" ;; esac
 if ! grep -q '^interface_branding:' "$conf"; then
     sed -i '1i interface_branding: RBI OS\ninterface_branding_color: 5' "$conf"
 fi
+
+# The installed system's entries sit under the OS's name, which limine-entry-tool takes from os-release ("CachyOS").
+# It finds its entries again by the machine-id comment under the name, so the name can be ours.
+sed -i -E 's|^/(\+?)CachyOS[[:space:]]*$|/\1RBI OS|' "$conf"
 
 if [ -f "$kernel_src" ] && ! grep -q '^/RBI Kernel' "$conf"; then
     install -D -m 0644 "$kernel_src" "$esp/rbi-kernel.elf"

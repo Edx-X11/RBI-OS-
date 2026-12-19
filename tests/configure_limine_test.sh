@@ -35,13 +35,16 @@ conf="$work/boot/limine.conf"
 grep -A3 '^/RBI Kernel' "$conf" | grep -q 'protocol: limine' || fail "the RBI Kernel entry isn't a Limine-protocol entry"
 grep -A3 '^/RBI Kernel' "$conf" | grep -q 'path: boot():/rbi-kernel.elf' || fail "the RBI Kernel entry points elsewhere"
 cmp -s "$work/usr/share/rbi-os/rbi-kernel.elf" "$work/boot/rbi-kernel.elf" || fail "the kernel wasn't copied next to limine.conf"
+[ "$(grep -c '^/+RBI OS$' "$conf")" = 1 ] || fail "the installed system's entries aren't under the RBI OS name"
+grep -q '^/+CachyOS' "$conf" && fail "the CachyOS name is still on the menu"
 while IFS= read -r line; do
+    [ "$line" = "/+CachyOS" ] && continue
     grep -qxF -- "$line" "$conf" || fail "CachyOS's line was lost: $line"
 done <<< "$before"
-# the RBI Kernel comes after CachyOS's entries, so the default entry still boots RBI OS
-[ "$(grep -n '^/+CachyOS' "$conf" | cut -d: -f1)" -lt "$(grep -n '^/RBI Kernel' "$conf" | cut -d: -f1)" ] || fail "the RBI Kernel came first"
+# the RBI Kernel comes after the system's entries, so the default entry still boots RBI OS
+[ "$(grep -n '^/+RBI OS' "$conf" | cut -d: -f1)" -lt "$(grep -n '^/RBI Kernel' "$conf" | cut -d: -f1)" ] || fail "the RBI Kernel came first"
 
 # with another boot loader there's no limine.conf: nothing to do, and no error
 rm "$conf"
 RBI_TEST_ROOT="$work" bash "$script" | grep -q "nothing to do" || fail "it should do nothing without limine.conf"
-echo "✓ configure-limine: names the menu RBI OS, adds the RBI Kernel once, keeps CachyOS's entries"
+echo "✓ configure-limine: names the menu and the system's entries RBI OS, adds the RBI Kernel once, keeps every other line"

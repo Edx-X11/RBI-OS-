@@ -35,6 +35,6 @@ boots from its own disk on UEFI and BIOS to the RBiPlaneDE desktop. See [[RBI OS
 Next:
 
 - run the real Calamares installer in a virtual machine, by hand, before calling a release stable
-- RBI OS's own name in `/etc/os-release` on installed systems (they say CachyOS today, as CachyOS's packages set it)
+- RBI OS's own name in `/etc/os-release` on installed systems (it says CachyOS: CachyOS's `filesystem` package writes it). The boot menu already says RBI OS
 - a smaller ISO, so it fits in one download
 - a separate `linux-rbios` desktop kernel, once it's packaged and tested
