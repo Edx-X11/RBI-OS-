@@ -64,6 +64,7 @@ done
 mkdir -p "$mnt/boot"
 mount "${loop}p2" "$mnt/boot"
 root_uuid="$(blkid -s UUID -o value "${loop}p3")"
+[ -n "$root_uuid" ] || { echo "no UUID for the Btrfs partition" >&2; exit 1; }
 
 say "2. Packages"
 pkgs="$(python3 "$here/../tests/install_packages.py" "$calamares/src/modules/netinstall/netinstall.yaml" \
@@ -77,7 +78,16 @@ pacstrap -K "$mnt" $pkgs > "$img.pacstrap.log" 2>&1 || { tail -40 "$img.pacstrap
 tail -3 "$img.pacstrap.log"
 grep -E '^(error|warning: .*failed)' "$img.pacstrap.log" || true
 cp /etc/pacman.conf "$mnt/etc/pacman.conf"
-genfstab -U "$mnt" >> "$mnt/etc/fstab"
+# By UUID, as the installer writes it. (genfstab, in a container, sees the computer's swap and the loop device's
+# names, which the installed system won't have.)
+esp_uuid="$(blkid -s UUID -o value "${loop}p2")"
+{
+    echo "# RBI OS: Btrfs subvolumes on UUID=$root_uuid, the EFI system partition at /boot"
+    for pair in /:@ /home:@home /root:@root /srv:@srv /var/cache:@cache /var/tmp:@tmp /var/log:@log; do
+        printf 'UUID=%s  %-11s btrfs  subvol=/%s,%s  0 0\n' "$root_uuid" "${pair%%:*}" "${pair##*:}" "$opts"
+    done
+    printf 'UUID=%s  /boot       vfat   umask=0077  0 2\n' "$esp_uuid"
+} >> "$mnt/etc/fstab"
 grep -v '^#' "$mnt/etc/fstab" | grep .
 
 say "3. Settings and a person"
