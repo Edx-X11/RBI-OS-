@@ -40,7 +40,7 @@ GUIDE = [  # (wiki file, page, nav title, description, group)
     ("Secure-Boot.md", "secure-boot.html", "Secure Boot",
      "Sign the RBI Kernel image for PCs with Secure Boot on: hash-pinned kernel and config, a signed Limine.", "The RBI Kernel"),
     ("RBI-OS-Distribution.md", "distribution.html", "RBI OS distribution",
-     "The CachyOS-based desktop profile, Limine and Btrfs installer defaults, Software Hub sources, and verification status.", "Project"),
+     "RBI OS on CachyOS: what you get, how the installer is set up, how CI tests it, and where to download it.", "Project"),
     ("Live-ISO.md", "live.html", "RBI OS live",
      "The Arch-based live preview, how its installer works, and how it differs from the CachyOS profile.", "Project"),
     ("Roadmap.md", "roadmap.html", "Roadmap",
@@ -348,10 +348,9 @@ def home(rel: dict | None, shots: dict, serial: str | None) -> str:
 <section class="band" aria-labelledby="os">
   <h2 id="os">And RBI OS</h2>
   <p class="lede">RBI OS is the desktop operating system this kernel belongs to: CachyOS and Arch underneath,
-  the RBiPlaneDE desktop, E_DX's apps, and a Rose-themed Software Hub. The CachyOS/Calamares ISO profile is in active
-  development and needs its Linux-host build and installed VM checks. The separately published Arch live preview
-  still installs with E_DX's Arch script. <a href="live.html">Arch live preview</a> ·
-  <a href="distribution.html">CachyOS distribution profile</a>.</p>
+  the RBiPlaneDE desktop, E_DX's apps, and a Rose-themed Software Hub, installed with CachyOS's Calamares. CI builds
+  the live ISO and boots an installed RBI OS from its own disk on UEFI and BIOS, to the desktop, on every change.
+  <a href="distribution.html">RBI OS distribution</a> · <a href="live.html">the older Arch live preview</a>.</p>
 </section>
 
 <section class="band end" aria-labelledby="next">
