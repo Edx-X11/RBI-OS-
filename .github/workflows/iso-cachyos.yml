@@ -6,7 +6,7 @@ name: RBI OS live ISO (CachyOS base)
 on:
   push:
     branches: ['**']
-    paths: ['iso/**', 'software-hub/**', '.github/workflows/iso-cachyos.yml']
+    paths: ['iso/**', 'software-hub/**', 'tests/cachyos-host-repos.sh', 'tests/install_packages.py', 'tests/calamares_setup_test.py', 'tests/configure_limine_test.sh', '.github/workflows/iso-cachyos.yml']
   schedule:
     - cron: '41 5 * * 1'
   workflow_dispatch:
