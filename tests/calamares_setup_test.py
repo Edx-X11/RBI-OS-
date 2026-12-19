@@ -71,6 +71,7 @@ with tempfile.TemporaryDirectory() as t:
     check(re.search(r"(?m)^\s+selected:\s*true\s*$", kde) is not None, "Plasma is selected")
     check("plasma-login-manager" not in g, "Plasma Login isn't installed (SDDM is the login screen)")
     check("cachyos-packageinstaller" not in g, "the RBI Software Hub stands in for CachyOS's package installer")
+    check(re.search(r"(?m)^\s+- cachyos-hello$", g) is None, "no CachyOS welcome app")
     rbi_group = g[g.index('- name: "RBI OS desktop"'):]
     check("critical: true" in rbi_group and "selected: true" in rbi_group, "the RBI OS desktop group can't be unticked")
     for p in ("rbi-desktop", "sddm", "limine", "limine-snapper-sync"):

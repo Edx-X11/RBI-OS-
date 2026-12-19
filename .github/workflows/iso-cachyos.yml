@@ -104,3 +104,55 @@ jobs:
           sed -i 's/^          //' notes.md
           gh release create "$tag" ./*.iso SHA256SUMS $(ls live-desktop.png 2>/dev/null) --repo "$GITHUB_REPOSITORY" \
             --title "RBI OS $(date -u +%Y.%m.%d) on CachyOS (preview)" --notes-file notes.md --prerelease
+
+  install:
+    # Installs RBI OS onto a disk the way the installer does (iso/install_test.sh), then boots that disk on
+    # UEFI and BIOS until the Rose desktop draws: what someone gets after installing.
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost \
+            /usr/share/swift /usr/local/.ghcup
+          sudo docker image prune --all --force >/dev/null || true
+          df -h /
+      - uses: actions/checkout@v4
+      - name: Install RBI OS onto a disk image (in Arch Linux, with CachyOS's and the RBI repositories)
+        run: |
+          git clone -q --depth 1 https://github.com/CachyOS/cachyos-calamares.git /tmp/cachyos-calamares
+          curl -fsSL -o /tmp/rbi-kernel.elf https://github.com/Edx-X11/RBI-OS-/releases/latest/download/rbi-kernel.elf
+          mkdir -p disk
+          docker run --rm --privileged -v /dev:/dev -v "$PWD:/src" -v /tmp:/host-tmp -w /src -e RBI_KERNEL_ELF=/host-tmp/rbi-kernel.elf \
+            ghcr.io/archlinux/archlinux:latest bash -euo pipefail -c '
+              pacman -Syu --noconfirm --needed arch-install-scripts gptfdisk dosfstools btrfs-progs python python-yaml util-linux >/dev/null
+              pacman-key --init >/dev/null
+              key=F3B607488DB35A47
+              pacman-key --recv-keys "$key" --keyserver hkps://keyserver.ubuntu.com \
+                || pacman-key --recv-keys "$key" --keyserver hkps://keys.openpgp.org
+              pacman-key --lsign-key "$key" >/dev/null
+              printf "\n[cachyos]\nServer = https://mirror.cachyos.org/repo/\$arch/\$repo\n" >> /etc/pacman.conf
+              pacman -Sy --noconfirm cachyos-keyring >/dev/null
+              pacman-key --populate cachyos >/dev/null
+              printf "\n[rbi]\nSigLevel = Optional TrustAll\nServer = https://github.com/Edx-X11/rbi-packages/releases/download/repo\n" >> /etc/pacman.conf
+              pacman -Sy >/dev/null
+              bash iso/install_test.sh /host-tmp/cachyos-calamares /src/disk/rbi-os-installed.img'
+          sudo chown -R "$(id -u)" disk
+          ls -la disk
+      - name: QEMU and OVMF
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 ovmf python3-pil >/dev/null
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm || true
+      - name: Boot the installed system on UEFI, to the desktop
+        run: python3 iso/boot_test.py disk/rbi-os-installed.img --disk --uefi --name installed-uefi --out boot-test
+      - name: Boot the installed system on BIOS, to the desktop
+        run: python3 iso/boot_test.py disk/rbi-os-installed.img --disk --name installed-bios --out boot-test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boot-test-installed
+          path: |
+            boot-test/
+            disk/*.log

@@ -1,34 +1,50 @@
 #!/usr/bin/env python3
-"""Prints the packages RBI OS's installer puts on top of CachyOS's base: the KDE-Desktop group from CachyOS's
-package list (less Plasma Login and CachyOS's package installer, as rbi-calamares-setup does) and RBI OS's group.
-CI asks pacman to resolve them against Arch, CachyOS and the RBI packages, so a renamed or missing package
-fails the build instead of an install.
+"""Prints the packages RBI OS's installer installs from CachyOS's package list: every group that's ticked by
+default on a desktop PC, Plasma (KDE-Desktop), and RBI OS's own group, less Plasma Login and CachyOS's package
+installer (as rbi-calamares-setup does). With --base PACSTRAP_CONF, CachyOS's base packages come first.
 
-    python3 tests/install_packages.py PATH/TO/cachyos-calamares/src/modules/netinstall/netinstall.yaml
+CI asks pacman to resolve them against Arch, CachyOS and the RBI packages, so a renamed or missing package
+fails the build instead of someone's install, and iso/install_test.sh installs exactly these.
+
+    python3 tests/install_packages.py NETINSTALL_YAML [--base PACSTRAP_CONF]
+
+Needs PyYAML (python-yaml on Arch, python3-yaml on Ubuntu).
 """
+import argparse
 import os
-import re
 import sys
 
+import yaml
+
+ap = argparse.ArgumentParser()
+ap.add_argument("netinstall")
+ap.add_argument("--base")
+args = ap.parse_args()
 here = os.path.dirname(os.path.abspath(__file__))
-wanted = {"KDE-Desktop"}
-text = open(sys.argv[1], encoding="utf-8").read() + "\n" + open(os.path.join(here, "../iso/cachyos/rbi-group.yaml")).read()
-group, in_packages, out = None, False, []
-for line in text.split("\n"):
-    m = re.match(r'^- name:\s*"?([^"]*)"?\s*$', line)
-    if m:
-        group, in_packages = m.group(1), False
-        continue
-    if re.match(r"^\s+packages:\s*$", line):
-        in_packages = True
-        continue
-    if in_packages:
-        p = re.match(r"^\s+- (\S+)\s*$", line)
-        if p and (group in wanted or group == "RBI OS desktop"):
-            if p.group(1) not in ("plasma-login-manager", "cachyos-packageinstaller"):
-                out.append(p.group(1))
-        elif not p and line.strip():
-            in_packages = False
-if "rbi-desktop" not in out or "plasma-desktop" not in out:
-    sys.exit("couldn't find the KDE-Desktop and RBI OS desktop groups")
-print(" ".join(dict.fromkeys(out)))
+SKIP = {"plasma-login-manager", "cachyos-packageinstaller", "cachyos-hello"}
+
+groups = yaml.safe_load(open(args.netinstall, encoding="utf-8"))
+groups += yaml.safe_load(open(os.path.join(here, "../iso/cachyos/rbi-group.yaml"), encoding="utf-8"))
+out = []
+if args.base:
+    out += yaml.safe_load(open(args.base, encoding="utf-8")).get("basePackages", [])
+
+
+def walk(gs):
+    for g in gs or []:
+        if g.get("platform", "desktop") != "desktop":
+            continue
+        if g.get("selected", False) or g.get("name") == "KDE-Desktop":
+            for p in g.get("packages") or []:
+                name = p if isinstance(p, str) else p.get("name")
+                if name and name not in SKIP:
+                    out.append(name)
+            walk(g.get("subgroups"))
+
+
+walk(groups)
+names = list(dict.fromkeys(out))
+for must in ("rbi-desktop", "plasma-desktop", "linux-cachyos", "sddm", "limine"):
+    if must not in names:
+        sys.exit(f"install_packages: {must} isn't in the list; has CachyOS's package list changed?")
+print(" ".join(names))

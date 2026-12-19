@@ -24,7 +24,7 @@ version="${ISO_VERSION:-$(date -u +%Y.%m.%d)}"
 
 validate() {
     local scripts=("$here/build-cachyos.sh" "$here/cachyos/configure-limine" "$here/cachyos/install-rbi-os" "$here/../software-hub/build.sh"
-                   "$here/../tests/configure_limine_test.sh")
+                   "$here/../tests/configure_limine_test.sh" "$here/install_test.sh")
     bash -n "${scripts[@]}"
     if command -v shellcheck >/dev/null; then shellcheck "${scripts[@]}"; else echo "shellcheck not installed; bash syntax checks passed." >&2; fi
     for file in "$here/cachyos/branding/rbi-os/branding.desc" "$here/cachyos/branding/rbi-os/stylesheet.qss" \
@@ -33,7 +33,7 @@ validate() {
         "$here/cachyos/install-rbi-os" "$here/cachyos/install-rbi-os.desktop"; do
         [ -s "$file" ] || { echo "Missing required CachyOS profile file: $file" >&2; exit 1; }
     done
-    for package in rbi-desktop rbi-kernel sddm jre-openjdk shelly flatpak limine snapper limine-snapper-sync btrfs-progs snap-pac; do
+    for package in rbi-desktop rbi-kernel sddm jre-openjdk shelly flatpak; do
         grep -Eq "^[[:space:]]*$package([[:space:]]|$)" "$here/cachyos/packages.x86_64" || { echo "Missing package in RBI profile list: $package" >&2; exit 1; }
     done
     for package in rbi-desktop sddm limine limine-snapper-sync snapper; do

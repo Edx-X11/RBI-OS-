@@ -1,4 +1,6 @@
-# RBI OS additions to the upstream CachyOS desktop profile.
+# RBI OS additions to the upstream CachyOS desktop profile, for the live system.
+# The installed system's packages are the installer's (CachyOS's groups and iso/cachyos/rbi-group.yaml):
+# Limine's kernel hook and Snapper belong there, not here, where there's no EFI partition to write to.
 rbi-desktop
 rbi-kernel
 sddm
@@ -6,10 +8,4 @@ qt6-tools
 jre-openjdk
 shelly
 flatpak
-limine
-limine-snapper-sync
-limine-mkinitcpio-hook
-cachyos-snapper-support
-snapper
 btrfs-progs
-snap-pac

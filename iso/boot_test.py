@@ -2,6 +2,7 @@
 """Boots the RBI OS live ISO in QEMU and checks it gets to the desktop.
 
     python3 iso/boot_test.py out/rbi-os-*.iso [--uefi] [--out DIR] [--name NAME]
+    python3 iso/boot_test.py rbi-os-installed.img --disk [--uefi] ...   (a disk iso/install_test.sh installed)
 
 It reads the serial port for the live system's own messages ("the live user is ready", "the desktop
 is starting"), then takes screenshots until the desktop has drawn, checks they show E_DX Rose, and
@@ -24,7 +25,15 @@ ap.add_argument("iso")
 ap.add_argument("--uefi", action="store_true")
 ap.add_argument("--out", default="boot-test")
 ap.add_argument("--name", default=None)
+ap.add_argument("--disk", action="store_true", help="boot an installed disk image instead of a live ISO")
 args = ap.parse_args()
+# what the system says on the serial port as it comes up (iso/install_test.sh adds the installed system's)
+if args.disk:
+    READY, STARTING = "RBI OS installed: the system is up", "RBI OS installed: the desktop is starting"
+    WHAT = "the installed system boots from its own disk (Limine, then linux-cachyos)"
+else:
+    READY, STARTING = "RBI OS live: the live user is ready", "RBI OS live: the desktop is starting"
+    WHAT = "the live system boots and sets up the live user"
 name = args.name or ("uefi" if args.uefi else "bios")
 os.makedirs(args.out, exist_ok=True)
 serial = os.path.join(args.out, f"serial-{name}.log")
@@ -34,7 +43,8 @@ for f in (serial, monitor):
         os.remove(f)
 
 kvm = os.access("/dev/kvm", os.R_OK | os.W_OK)
-cmd = ["qemu-system-x86_64", "-m", "4096", "-smp", "2", "-cdrom", args.iso, "-boot", "d",
+media = (["-drive", f"file={args.iso},format=raw,if=virtio"] if args.disk else ["-cdrom", args.iso, "-boot", "d"])
+cmd = ["qemu-system-x86_64", "-m", "4096", "-smp", "2", *media,
        "-vga", "virtio", "-display", "none", "-serial", f"file:{serial}",
        "-monitor", f"unix:{monitor},server,nowait", "-no-reboot",
        "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"]
@@ -117,8 +127,8 @@ def rose_share(img):
 try:
     limit = 420 if kvm else 1500
     check(wait_for("[    0.", limit // 3), "the kernel starts (its messages reach the serial port)")
-    check(wait_for("RBI OS live: the live user is ready", limit), "the live system boots and sets up the live user")
-    started = wait_for("RBI OS live: the desktop is starting", limit // 2)
+    check(wait_for(READY, limit), WHAT)
+    started = wait_for(STARTING, limit // 2)
     check(started, "the display manager is running (SDDM, logging the live user in)")
     best = None
     if started:

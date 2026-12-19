@@ -8,8 +8,8 @@ rather than a copy of its settings that could go stale. It changes as little as 
                   installer unmounts: shellprocess@rbi-boot-entries (the RBI Kernel in the Limine menu,
                   the Software Hub).
   netinstall      CachyOS's package groups as they are today, with Plasma selected, SDDM instead of
-                  Plasma Login (RBiPlaneDE themes SDDM), and an "RBI OS desktop" group that can't be
-                  unticked. If the list can't be downloaded, the one in the cachyos-calamares package.
+                  Plasma Login (RBiPlaneDE themes SDDM), the RBI Software Hub instead of CachyOS's package
+                  installer, no CachyOS welcome app, and an "RBI OS desktop" group that can't be unticked. If the list can't be downloaded, the one in the cachyos-calamares package.
 
 Every other module keeps CachyOS's own configuration: Btrfs, Limine, the partition and mount layout.
 
@@ -128,8 +128,9 @@ for line in groups.split("\n"):
     if m:
         group = m.group(1)
     stripped = line.strip()
-    if stripped in ("- plasma-login-manager", "- cachyos-packageinstaller"):
-        continue                       # SDDM is RBI OS's login screen; the RBI Software Hub installs apps
+    if stripped in ("- plasma-login-manager", "- cachyos-packageinstaller", "- cachyos-hello"):
+        continue                       # SDDM is RBI OS's login screen; the RBI Software Hub installs apps;
+                                       # RBI OS's first login sets the desktop up instead of CachyOS's welcome app
     if group == "KDE-Desktop" and re.match(r"^\s+selected:\s*false\s*$", line):
         line = line.replace("false", "true")
     out.append(line)
