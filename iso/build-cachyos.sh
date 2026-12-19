@@ -20,22 +20,26 @@ for arg in "$@"; do
 done
 out="$(realpath -m "${out_arg:-$here/out-cachyos}")"
 ref="${CACHYOS_REF:-03b8f5ea37907f2cd9b1752d83e1d26b5358684f}"
-calamares_ref="${CACHYOS_CALAMARES_REF:-2462d7a6124a1989d0d9747f67a0e97376e18f3d}"
 version="${ISO_VERSION:-$(date -u +%Y.%m.%d)}"
 
 validate() {
-    local scripts=("$here/build-cachyos.sh" "$here/cachyos/configure-limine" "$here/cachyos/install-rbi-os" "$here/../software-hub/build.sh")
+    local scripts=("$here/build-cachyos.sh" "$here/cachyos/configure-limine" "$here/cachyos/install-rbi-os" "$here/../software-hub/build.sh"
+                   "$here/../tests/configure_limine_test.sh")
     bash -n "${scripts[@]}"
     if command -v shellcheck >/dev/null; then shellcheck "${scripts[@]}"; else echo "shellcheck not installed; bash syntax checks passed." >&2; fi
     for file in "$here/cachyos/branding/rbi-os/branding.desc" "$here/cachyos/branding/rbi-os/stylesheet.qss" \
-    "$here/cachyos/packages.x86_64" "$here/cachyos/configure-limine" \
-        "$here/cachyos/partition.conf" "$here/cachyos/mount.conf" "$here/cachyos/bootloader.conf" \
+        "$here/cachyos/packages.x86_64" "$here/cachyos/configure-limine" "$here/cachyos/rbi-calamares-setup" \
+        "$here/cachyos/rbi-group.yaml" "$here/cachyos/shellprocess-rbi-boot-entries.conf" \
         "$here/cachyos/install-rbi-os" "$here/cachyos/install-rbi-os.desktop"; do
         [ -s "$file" ] || { echo "Missing required CachyOS profile file: $file" >&2; exit 1; }
     done
     for package in rbi-desktop rbi-kernel sddm jre-openjdk shelly flatpak snapd limine snapper limine-snapper-sync btrfs-progs snap-pac; do
         grep -Eq "^[[:space:]]*$package([[:space:]]|$)" "$here/cachyos/packages.x86_64" || { echo "Missing package in RBI profile list: $package" >&2; exit 1; }
     done
+    for package in rbi-desktop sddm limine limine-snapper-sync snapper; do
+        grep -Eq "^[[:space:]]+- $package$" "$here/cachyos/rbi-group.yaml" || { echo "Missing package in the installer's RBI group: $package" >&2; exit 1; }
+    done
+    python3 -m py_compile "$here/cachyos/rbi-calamares-setup"
     grep -q 'protocol: limine' "$here/cachyos/configure-limine"
     bash "$here/../tests/configure_limine_test.sh"
     javac --release 21 -encoding UTF-8 -d "${TMPDIR:-/tmp}/rbi-hub-validate-$$" "$here/../software-hub"/src/*.java
@@ -46,7 +50,7 @@ validate() {
 if [ "$mode" = validate ]; then validate; exit 0; fi
 if [ "$mode" = dry-run ]; then
     validate
-    printf 'Would build CachyOS ref %s with Calamares ref %s into %s\n' "$ref" "$calamares_ref" "$out"
+    printf 'Would build CachyOS ref %s into %s\n' "$ref" "$out"
     exit 0
 fi
 
@@ -86,106 +90,18 @@ if n != 1:
 open(p, "w").write(s)
 MOTD
 
-# Keep CachyOS's supported online installation sequence, with RBI OS branding and the Rose visual theme.
-calamares_source="$work/cachyos-calamares"
-git clone -q --no-checkout https://github.com/CachyOS/cachyos-calamares.git "$calamares_source"
-git -C "$calamares_source" checkout -q --detach "$calamares_ref"
-mkdir -p "$profile/airootfs/etc/rbi-os/calamares/modules" \
-    "$profile/airootfs/etc/calamares/modules" \
-    "$profile/airootfs/etc" \
+# The installer: CachyOS's own Calamares, which install-rbi-os updates and then sets up for RBI OS with
+# rbi-calamares-setup (branding, Plasma with SDDM, the RBI OS desktop group, and one step of our own).
+mkdir -p "$profile/airootfs/etc/rbi-os/calamares" \
     "$profile/airootfs/usr/share/calamares/branding/rbi-os" \
     "$profile/airootfs/usr/share/pixmaps" \
     "$profile/airootfs/usr/share/rbi-os/software-hub" \
-    "$profile/airootfs/usr/share/rbi-os" \
     "$profile/airootfs/usr/share/applications" \
+    "$profile/airootfs/usr/local/bin" \
     "$profile/airootfs/home/liveuser/Desktop"
-sed 's/branding: cachyos$/branding: rbi-os/' "$calamares_source/settings_online.conf" \
-    > "$profile/airootfs/etc/rbi-os/calamares/settings_online.conf"
-# Install Limine as the default boot manager and place the boot-entry post-step immediately after it.
-settings="$profile/airootfs/etc/rbi-os/calamares/settings_online.conf"
-sed -i '/^sequence:/i\- id: rbi-boot-entries\n  module: shellprocess\n  config: shellprocess-rbi-boot-entries.conf\n' "$settings"
-sed -i '/^[[:space:]]*- packagechooser@bootloader$/d' "$settings"
-sed -i '/^[[:space:]]*- umount$/i\  - shellprocess@rbi-boot-entries' "$settings"
-grep -q 'shellprocess@rbi-boot-entries' "$settings" || { echo "Could not configure the RBI Limine post-step" >&2; exit 1; }
-for module in partition/partition.conf mount/mount.conf bootloader/bootloader.conf; do
-    cp "$calamares_source/src/modules/$module" "$profile/airootfs/etc/calamares/modules/$(basename "$module")"
-done
-sed -i 's/^defaultFileSystemType:.*/defaultFileSystemType: "btrfs"/' "$profile/airootfs/etc/calamares/modules/partition.conf"
-sed -i 's/^efiBootLoaderVar:.*/efiBootLoaderVar: ""/; s/^efiBootLoader:.*/efiBootLoader: "limine"/' "$profile/airootfs/etc/calamares/modules/bootloader.conf"
-grep -q 'efiBootLoader: "limine"' "$profile/airootfs/etc/calamares/modules/bootloader.conf" || { echo "Limine is not configured as Calamares default" >&2; exit 1; }
-# Use a pinned local package-selection manifest so the installed desktop is RBI OS,
-# while retaining CachyOS kernel, hardware, and driver selections.
-netinstall_source="$calamares_source/src/modules/netinstall/netinstall.yaml"
-netinstall_target="$profile/airootfs/etc/calamares/modules/netinstall.yaml"
-netinstall_conf="$profile/airootfs/etc/calamares/modules/netinstall.conf"
-shellprocess_source="$calamares_source/src/modules/shellprocess/shellprocess-before-online.conf"
-shellprocess_conf="$profile/airootfs/etc/calamares/modules/shellprocess-before-online.conf"
-test -f "$netinstall_source" || { echo "Missing CachyOS netinstall package list: $netinstall_source" >&2; exit 1; }
-cp "$netinstall_source" "$netinstall_target"
-sed -i \
-    -e '/^[[:space:]]*- cachyos-packageinstaller$/d' \
-    -e '/^[[:space:]]*- plasma-login-manager$/d' \
-    "$netinstall_target"
-cat >> "$netinstall_target" <<'GROUPS'
-- name: "RBI OS desktop"
-  description: "RBiPlaneDE, RB-Term, RB-Files, RBIScript and RBI applications"
-  hidden: false
-  selected: true
-  critical: true
-  packages:
-     - rbi-desktop
-     - rbi-kernel
-     - sddm
-     - jre-openjdk
-     - shelly
-     - flatpak
-     - snapd
-     - limine
-     - snapper
-     - limine-snapper-sync
-     - limine-mkinitcpio-hook
-     - cachyos-snapper-support
-     - btrfs-progs
-     - snap-pac
-GROUPS
-if [ -f "$calamares_source/src/modules/netinstall/netinstall.conf" ]; then
-    cp "$calamares_source/src/modules/netinstall/netinstall.conf" "$netinstall_conf"
-fi
-if [ ! -f "$netinstall_conf" ] || ! grep -q '^groupsUrl:' "$netinstall_conf"; then
-    echo "CachyOS Calamares netinstall.conf has no groupsUrl setting; update the RBI overlay." >&2
-    exit 1
-fi
-sed -i 's|^groupsUrl:.*|groupsUrl: file:///etc/calamares/modules/netinstall.yaml|' "$netinstall_conf"
-cp "$netinstall_target" "$profile/airootfs/etc/rbi-os/calamares/modules/netinstall.yaml"
-cp "$netinstall_conf" "$profile/airootfs/etc/rbi-os/calamares/modules/netinstall.conf"
-test -f "$shellprocess_source" || { echo "Missing CachyOS before-online shellprocess config: $shellprocess_source" >&2; exit 1; }
-cp "$shellprocess_source" "$shellprocess_conf"
-cat >> "$shellprocess_conf" <<'RBI_HUB'
-    - command: "install -D -m 644 /usr/share/rbi-os/software-hub/software-hub.jar ${ROOT}/usr/share/rbi-os/software-hub/software-hub.jar"
-    - command: "install -D -m 755 /usr/local/bin/rbi-software-hub ${ROOT}/usr/local/bin/rbi-software-hub"
-    - command: "install -D -m 644 /usr/share/applications/rbi-software-hub.desktop ${ROOT}/usr/share/applications/rbi-software-hub.desktop"
-    - command: "install -D -m 644 /usr/share/pixmaps/rbi-os.png ${ROOT}/usr/share/pixmaps/rbi-os.png"
-RBI_HUB
-cp "$shellprocess_conf" "$profile/airootfs/etc/rbi-os/calamares/modules/shellprocess-before-online.conf"
-cat > "$profile/airootfs/etc/calamares/modules/shellprocess-rbi-boot-entries.conf" <<'RBI_BOOT'
----
-dontChroot: true
-timeout: 120
-script:
-    - command: "install -D -m 0644 /usr/share/rbi-os/rbi-kernel.elf ${ROOT}/usr/share/rbi-os/rbi-kernel.elf"
-    - command: "install -D -m 0755 /usr/local/bin/rbi-configure-limine ${ROOT}/usr/local/bin/rbi-configure-limine"
-    - command: "chroot ${ROOT} /usr/local/bin/rbi-configure-limine"
-RBI_BOOT
-cp "$profile/airootfs/etc/calamares/modules/shellprocess-rbi-boot-entries.conf" \
-    "$profile/airootfs/etc/rbi-os/calamares/modules/shellprocess-rbi-boot-entries.conf"
-cp "$here/cachyos/partition.conf" "$profile/airootfs/etc/calamares/modules/partition.conf"
-cp "$here/cachyos/mount.conf" "$profile/airootfs/etc/calamares/modules/mount.conf"
-cp "$here/cachyos/bootloader.conf" "$profile/airootfs/etc/calamares/modules/bootloader.conf"
-cp "$here/cachyos/partition.conf" "$profile/airootfs/etc/rbi-os/calamares/modules/partition.conf"
-cp "$here/cachyos/mount.conf" "$profile/airootfs/etc/rbi-os/calamares/modules/mount.conf"
-cp "$here/cachyos/bootloader.conf" "$profile/airootfs/etc/rbi-os/calamares/modules/bootloader.conf"
+cp "$here/cachyos/rbi-group.yaml" "$here/cachyos/shellprocess-rbi-boot-entries.conf" "$profile/airootfs/etc/rbi-os/calamares/"
+cp "$here/cachyos/rbi-calamares-setup" "$profile/airootfs/usr/local/bin/rbi-calamares-setup"
 cp "$here/cachyos/configure-limine" "$profile/airootfs/usr/local/bin/rbi-configure-limine"
-chmod 755 "$profile/airootfs/usr/local/bin/rbi-configure-limine"
 # The RBI Kernel: the newest release, or RBI_KERNEL_VERSION (a tag such as v0.1.5).
 if [ -n "${RBI_KERNEL_VERSION:-}" ]; then
     kernel_url="https://github.com/Edx-X11/RBI-OS-/releases/download/${RBI_KERNEL_VERSION}/rbi-kernel.elf"
@@ -301,11 +217,9 @@ file_permissions+=(
   ["/usr/share/rbi-os/software-hub/software-hub.jar"]="0:0:644"
   ["/usr/share/rbi-os/rbi-kernel.elf"]="0:0:644"
   ["/home/liveuser/Desktop/install-rbi-os.desktop"]="1000:1000:644"
-  ["/etc/rbi-os/calamares/modules/netinstall.yaml"]="0:0:644"
-  ["/etc/rbi-os/calamares/modules/netinstall.conf"]="0:0:644"
-  ["/etc/rbi-os/calamares/modules/shellprocess-before-online.conf"]="0:0:644"
-  ["/etc/rbi-os/calamares/modules/shellprocess-rbi-boot-entries.conf"]="0:0:644"
-  ["/etc/calamares/modules/shellprocess-rbi-boot-entries.conf"]="0:0:644"
+  ["/etc/rbi-os/calamares/rbi-group.yaml"]="0:0:644"
+  ["/etc/rbi-os/calamares/shellprocess-rbi-boot-entries.conf"]="0:0:644"
+  ["/usr/local/bin/rbi-calamares-setup"]="0:0:755"
 )
 PERMS
 

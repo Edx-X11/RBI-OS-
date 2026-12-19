@@ -32,9 +32,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the profile
         run: bash iso/build-cachyos.sh --validate
+      - name: Check the installer setup against CachyOS's newest Calamares
+        run: |
+          git clone -q --depth 1 https://github.com/CachyOS/cachyos-calamares.git /tmp/cachyos-calamares
+          python3 tests/calamares_setup_test.py /tmp/cachyos-calamares
       - name: Build the ISO (in Arch Linux, trusting CachyOS's signing keys)
         run: |
-          docker run --rm --privileged -v "$PWD:/src" -w /src -e ISO_VERSION="$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}" \
+          docker run --rm --privileged -v "$PWD:/src" -v /tmp/cachyos-calamares:/tmp/cachyos-calamares -w /src -e ISO_VERSION="$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}" \
             ghcr.io/archlinux/archlinux:latest bash -euo pipefail -c '
               pacman -Syu --noconfirm --needed archiso mkinitcpio-archiso git squashfs-tools grub sudo jdk21-openjdk curl python >/dev/null
               pacman-key --init >/dev/null
@@ -46,6 +50,13 @@ jobs:
               printf "\n[cachyos]\nServer = https://mirror.cachyos.org/repo/\$arch/\$repo\n" >> /etc/pacman.conf
               pacman -Sy --noconfirm cachyos-keyring >/dev/null
               pacman-key --populate cachyos >/dev/null
+              # everything the installer will install on top of the base must exist today
+              printf "\n[rbi]\nSigLevel = Optional TrustAll\nServer = https://github.com/Edx-X11/rbi-packages/releases/download/repo\n" >> /etc/pacman.conf
+              pacman -Sy >/dev/null
+              pkgs=$(python3 tests/install_packages.py /tmp/cachyos-calamares/src/modules/netinstall/netinstall.yaml)
+              pacman -Sp --noconfirm --print-format "%n %v %r" $pkgs > /tmp/resolved.txt
+              echo "the installer'"'"'s packages all resolve: $(wc -l < /tmp/resolved.txt) with dependencies"
+              grep -E "^(rbi-desktop|rbiplanede|rb-files|rb-term|sddm|limine|shelly|snapd) " /tmp/resolved.txt
               bash iso/build-cachyos.sh /src/out-cachyos'
           sudo chown -R "$(id -u)" out-cachyos
           ls -la out-cachyos

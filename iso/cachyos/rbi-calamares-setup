@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""RBI OS: set up CachyOS's Calamares to install RBI OS. Run as root by install-rbi-os, on the live system,
+right after it installs the newest cachyos-calamares, so RBI OS follows whatever CachyOS's installer is now
+rather than a copy of its settings that could go stale. It changes as little as it can:
+
+  settings.conf   CachyOS's online settings with RBI OS's branding, Plasma as the desktop (the desktop
+                  question is skipped: RBiPlaneDE is a Plasma desktop), and one more step before the
+                  installer unmounts: shellprocess@rbi-boot-entries (the RBI Kernel in the Limine menu,
+                  the Software Hub).
+  netinstall      CachyOS's package groups as they are today, with Plasma selected, SDDM instead of
+                  Plasma Login (RBiPlaneDE themes SDDM), and an "RBI OS desktop" group that can't be
+                  unticked. If the list can't be downloaded, the one in the cachyos-calamares package.
+
+Every other module keeps CachyOS's own configuration: Btrfs, Limine, the partition and mount layout.
+
+    rbi-calamares-setup [--calamares DIR] [--etc DIR] [--rbi DIR] [--groups FILE]
+
+The options point it at other folders, for tests/calamares_setup_test.py.
+"""
+import argparse
+import os
+import re
+import sys
+import urllib.request
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--calamares", default="/usr/share/calamares", help="where cachyos-calamares puts its files")
+ap.add_argument("--etc", default="/etc/calamares", help="where Calamares reads its settings")
+ap.add_argument("--rbi", default="/etc/rbi-os/calamares", help="RBI OS's additions, from the live image")
+ap.add_argument("--groups", default=None, help="use this package list instead of downloading one")
+args = ap.parse_args()
+
+
+def die(msg):
+    sys.exit(f"rbi-calamares-setup: {msg}")
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print(f"rbi-calamares-setup: wrote {path}")
+
+
+def find(name):
+    """A module's config: the one Calamares would read (/etc first), else the package's."""
+    for d in (os.path.join(args.etc, "modules"), os.path.join(args.calamares, "modules")):
+        p = os.path.join(d, name)
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+# --- settings.conf -------------------------------------------------------------------------------------------
+src = os.path.join(args.calamares, "settings_online.conf")
+if not os.path.isfile(src):
+    die(f"{src} is missing: is cachyos-calamares installed?")
+settings = read(src)
+
+settings, n = re.subn(r"(?m)^branding:\s*\S+\s*$", "branding: rbi-os", settings)
+if n != 1:
+    die("settings_online.conf has no branding line")
+
+if "id: rbi-boot-entries" not in settings:
+    settings, n = re.subn(r"(?m)^instances:\s*$",
+                          "instances:\n\n- id:       rbi-boot-entries\n  module:   shellprocess\n"
+                          "  config:   shellprocess-rbi-boot-entries.conf\n", settings, count=1)
+    if n != 1:
+        die("settings_online.conf has no instances: list")
+
+lines = settings.split("\n")
+# the steps run in order under "- exec:"; ours goes just before the installer unmounts the new system
+seq = next((i for i, l in enumerate(lines) if re.match(r"^sequence:\s*$", l)), None)
+if seq is None:
+    die("settings_online.conf has no sequence")
+umount = next((i for i in range(seq, len(lines)) if re.match(r"^\s+- umount\s*$", lines[i])), None)
+if umount is None:
+    die("settings_online.conf's sequence has no umount step")
+if not any(re.match(r"^\s+- shellprocess@rbi-boot-entries\s*$", l) for l in lines):
+    indent = re.match(r"^(\s+)", lines[umount]).group(1)
+    lines.insert(umount, f"{indent}- shellprocess@rbi-boot-entries")
+# RBiPlaneDE is a Plasma desktop: don't ask which desktop to install
+lines = [l for l in lines if not re.match(r"^\s+- packagechooser@desktop\s*$", l)]
+settings = "\n".join(lines)
+write(os.path.join(args.etc, "settings.conf"), settings)
+
+# --- the package list ----------------------------------------------------------------------------------------
+conf_path = find("netinstall.conf")
+if not conf_path:
+    die("netinstall.conf is missing")
+conf = read(conf_path)
+
+groups = None
+if args.groups:
+    groups = read(args.groups)
+else:
+    urls = re.findall(r"(?m)^\s*-?\s*(?:groupsUrl:\s*)?((?:https?|file)://\S+)\s*$", conf)
+    for url in urls:
+        try:
+            if url.startswith("file://"):
+                path = url[len("file://"):]
+                if os.path.abspath(path) == os.path.abspath(os.path.join(args.etc, "modules", "netinstall.yaml")) \
+                        and not os.path.isfile(path):
+                    continue
+                groups = read(path)
+            else:
+                with urllib.request.urlopen(url, timeout=30) as r:
+                    groups = r.read().decode("utf-8")
+            print(f"rbi-calamares-setup: package groups from {url}")
+            break
+        except Exception as e:  # try the next one
+            print(f"rbi-calamares-setup: couldn't read {url}: {e}")
+    if groups is None:
+        packaged = os.path.join(args.calamares, "modules", "netinstall.yaml")
+        if os.path.isfile(packaged):
+            groups = read(packaged)
+if not groups or "- name:" not in groups:
+    die("couldn't get CachyOS's package groups")
+
+out, group = [], None
+for line in groups.split("\n"):
+    m = re.match(r'^- name:\s*"?([^"]*)"?\s*$', line)
+    if m:
+        group = m.group(1)
+    stripped = line.strip()
+    if stripped in ("- plasma-login-manager", "- cachyos-packageinstaller"):
+        continue                       # SDDM is RBI OS's login screen; the RBI Software Hub installs apps
+    if group == "KDE-Desktop" and re.match(r"^\s+selected:\s*false\s*$", line):
+        line = line.replace("false", "true")
+    out.append(line)
+groups = "\n".join(out).rstrip("\n") + "\n"
+if 'name: "KDE-Desktop"' not in groups and "name: KDE-Desktop" not in groups:
+    die("CachyOS's package groups have no KDE-Desktop group")
+if "RBI OS desktop" not in groups:
+    groups += "\n" + read(os.path.join(args.rbi, "rbi-group.yaml")).rstrip("\n") + "\n"
+local = os.path.join(args.etc, "modules", "netinstall.yaml")
+write(local, groups)
+
+# Calamares reads the list from this file only now
+conf, n = re.subn(r"(?ms)^groupsUrl:.*?(?=^\S)", f"groupsUrl: file://{local}\n", conf + "\n")
+if n != 1:
+    die("netinstall.conf has no groupsUrl")
+write(os.path.join(args.etc, "modules", "netinstall.conf"), conf.rstrip("\n") + "\n")
+
+# --- RBI OS's own step ---------------------------------------------------------------------------------------
+write(os.path.join(args.etc, "modules", "shellprocess-rbi-boot-entries.conf"),
+      read(os.path.join(args.rbi, "shellprocess-rbi-boot-entries.conf")))
+print("rbi-calamares-setup: Calamares will install RBI OS")
