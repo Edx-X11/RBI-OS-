@@ -66,6 +66,27 @@ git clone -q --no-checkout https://github.com/CachyOS/CachyOS-Live-ISO.git "$sou
 git -C "$source_dir" checkout -q --detach "$ref"
 profile="$source_dir/archiso"
 
+# CachyOS's build script points the display manager at Plasma Login; RBI OS logs the live user in with SDDM
+# (its RBI autologin config is in /etc/sddm.conf.d), so point it there instead, and say RBI OS in the welcome text.
+sed -i 's|/usr/lib/systemd/system/plasmalogin.service|/usr/lib/systemd/system/sddm.service|' "$source_dir/util-iso.sh"
+grep -q 'system/sddm.service' "$source_dir/util-iso.sh" || { echo "CachyOS's util-iso.sh changed: the display manager link wasn't found" >&2; exit 1; }
+python3 - "$source_dir/util-iso.sh" <<'MOTD'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+motd = """This is the RBI OS live system: KDE Plasma with RBiPlaneDE and the RBI apps, built on CachyOS
+(https://cachyos.org) and Arch Linux.
+
+Install RBI OS from the icon on the desktop. The installer is CachyOS's Calamares, in E_DX Rose.
+
+RBI OS: https://os.etworks.xyz    Sources: https://github.com/Edx-X11/RBI-OS-
+"""
+s, n = re.subn(r"(cat << 'EOF' > \$\{src_dir\}/archiso/airootfs/etc/motd\n).*?(\nEOF)", lambda m: m.group(1) + motd.rstrip("\n") + m.group(2), s, count=1, flags=re.S)
+if n != 1:
+    sys.exit("CachyOS's util-iso.sh changed: the motd wasn't found")
+open(p, "w").write(s)
+MOTD
+
 # Keep CachyOS's supported online installation sequence, with RBI OS branding and the Rose visual theme.
 calamares_source="$work/cachyos-calamares"
 git clone -q --no-checkout https://github.com/CachyOS/cachyos-calamares.git "$calamares_source"
@@ -201,6 +222,16 @@ cp "$here/cachyos/install-rbi-os.desktop" \
 
 # Keep CachyOS's package and boot setup, with the RBI desktop packages added to its desktop image.
 sed -i '/^plasma-login-manager$/d' "$profile/packages_desktop.x86_64"
+# Keep the live image under 2 GiB (GitHub's limit for a release file): no ZFS kernels, Clonezilla or OCCT.
+# The installed system gets its kernels from the installer's package choices, not from this list.
+sed -i -E '/^(linux-cachyos-zfs|linux-cachyos-lts-zfs|zfs-utils|clonezilla|occt|cachyos-hello)$/d' "$profile/packages_desktop.x86_64"
+rm -f "$profile/airootfs/etc/modules-load.d/zfs.conf"
+# RBI OS in the boot menus, and the kernel's messages on the serial port too (the boot test reads them there).
+for f in "$profile"/grub/*.cfg "$profile"/syslinux/*.cfg "$profile"/efiboot/loader/entries/*.conf; do
+    [ -f "$f" ] || continue
+    sed -i -e 's/CachyOS/RBI OS/g' \
+           -e 's/\(archisobasedir=%INSTALL_DIR%\)/\1 console=ttyS0,115200 console=tty0/' "$f"
+done
 grep -Ev '^[[:space:]]*(#|$)' "$here/cachyos/packages.x86_64" >> "$profile/packages_desktop.x86_64"
 sort -u -o "$profile/packages_desktop.x86_64" "$profile/packages_desktop.x86_64"
 
@@ -281,6 +312,8 @@ PERMS
 cd "$source_dir"
 ./buildiso.sh -p desktop -v -w
 mkdir -p "$out"
-cp -a "$source_dir/out/"*.iso "$out/"
+# buildiso.sh writes to out/<profile>/
+find "$source_dir/out" -name '*.iso' -exec cp -a {} "$out/" \;
+ls "$out"/*.iso >/dev/null
 (cd "$out" && sha256sum ./*.iso > SHA256SUMS)
 ls -lh "$out"
