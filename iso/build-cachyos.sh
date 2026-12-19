@@ -33,7 +33,7 @@ validate() {
         "$here/cachyos/install-rbi-os" "$here/cachyos/install-rbi-os.desktop"; do
         [ -s "$file" ] || { echo "Missing required CachyOS profile file: $file" >&2; exit 1; }
     done
-    for package in rbi-desktop rbi-kernel sddm jre-openjdk shelly flatpak snapd limine snapper limine-snapper-sync btrfs-progs snap-pac; do
+    for package in rbi-desktop rbi-kernel sddm jre-openjdk shelly flatpak limine snapper limine-snapper-sync btrfs-progs snap-pac; do
         grep -Eq "^[[:space:]]*$package([[:space:]]|$)" "$here/cachyos/packages.x86_64" || { echo "Missing package in RBI profile list: $package" >&2; exit 1; }
     done
     for package in rbi-desktop sddm limine limine-snapper-sync snapper; do

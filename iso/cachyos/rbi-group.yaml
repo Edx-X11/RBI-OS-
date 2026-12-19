@@ -1,5 +1,5 @@
 - name: "RBI OS desktop"
-  description: "RBiPlaneDE, RB-Term, RB-Files, RBIScript and the RBI apps in E_DX Rose, the SDDM login screen, Flatpak, Snap, Shelly for the AUR, and Btrfs snapshots in the Limine menu"
+  description: "RBiPlaneDE, RB-Term, RB-Files, RBIScript and the RBI apps in E_DX Rose, the SDDM login screen, Flatpak, Shelly for the AUR, and Btrfs snapshots in the Limine menu"
   hidden: false
   selected: true
   critical: true
@@ -9,7 +9,6 @@
      - sddm
      - jre-openjdk
      - flatpak
-     - snapd
      - shelly
      - snapper
      - cachyos-snapper-support

@@ -25,6 +25,8 @@ public final class SoftwareHub extends JFrame {
     private final JTextArea log=new JTextArea(6,50);
     private final JLabel status=new JLabel("  Search the repositories to get started.");
     private final JPanel snapBanner=panel(new BorderLayout(12,0));
+    private final JLabel snapText=label("",12,TEXT,true);
+    private final JButton snapButton=button("Enable Snap Service",true);
     private final JComboBox<String> category=new JComboBox<>(new String[]{"Featured categories…","RBIndustries Suite","Gaming & VR","Creation & Media"});
     private final JButton install=button("Install",true), remove=button("Remove",false);
     private List<App> results=new ArrayList<>();
@@ -48,8 +50,8 @@ public final class SoftwareHub extends JFrame {
         category.setBackground(RAISED); category.setForeground(TEXT); category.addActionListener(e->showFeatured());
         JPanel top=panel(new BorderLayout(0,7)); top.add(bar,BorderLayout.NORTH); top.add(category,BorderLayout.CENTER);
         snapBanner.setBorder(new CompoundBorder(new LineBorder(new Color(148,91,53)),new EmptyBorder(8,12,8,12)));
-        snapBanner.add(label("Snap service is off. Enable snapd.socket to browse and install Snap apps.",12,TEXT,true),BorderLayout.CENTER);
-        JButton enableSnap=button("Enable Snap Service",true); enableSnap.addActionListener(e->enableSnapService()); snapBanner.add(enableSnap,BorderLayout.EAST); snapBanner.setVisible(false);
+        snapBanner.add(snapText,BorderLayout.CENTER);
+        snapButton.addActionListener(e->{if(snapInstalled())enableSnapService();else installSnapd();}); snapBanner.add(snapButton,BorderLayout.EAST); snapBanner.setVisible(false);
         JPanel heading=panel(new BorderLayout(0,8)); heading.add(snapBanner,BorderLayout.NORTH); heading.add(top,BorderLayout.CENTER);
         table.setRowHeight(38); table.setShowGrid(false); table.setFillsViewportHeight(true); table.setBackground(PANEL); table.setForeground(TEXT); table.setSelectionBackground(ROSE); table.setSelectionForeground(BG); table.setFont(new Font("SansSerif",0,13));
         JTableHeader th=table.getTableHeader(); th.setReorderingAllowed(false); th.setBackground(RAISED); th.setForeground(PINK); th.setFont(new Font("SansSerif",1,12));
@@ -67,7 +69,7 @@ public final class SoftwareHub extends JFrame {
     private void search(){
         String q=query.getText().trim(); if(q.isEmpty()){setStatus("Type an application or package name to search.");return;}
         Source s=(Source)source.getSelectedItem(); boolean addFlathub=false;
-        if(s==Source.SNAP&&!snapActive()){snapBanner.setVisible(true);setStatus("Snap is unavailable until snapd.socket is enabled.");return;}
+        if(s==Source.SNAP&&!snapActive()){refreshSnapService();return;}
         if(s==Source.FLATPAK){try{addFlathub=command(List.of("flatpak","remotes","--columns=name")).stream().noneMatch(x->x.trim().equalsIgnoreCase("flathub"));}
             catch(Exception ex){error("Flatpak unavailable",rootMessage(ex));return;}
             if(addFlathub&&JOptionPane.showConfirmDialog(this,"Flathub is not configured. Add it for your user so the Hub can search and install apps?","Set up Flathub",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;}
@@ -97,7 +99,13 @@ public final class SoftwareHub extends JFrame {
     private List<App> findSnap(String q)throws Exception{
         List<App> found=new ArrayList<>();for(String line:command(List.of("snap","find",q))){String t=line.trim();if(t.isEmpty()||t.startsWith("Name ")||t.startsWith("No snaps"))continue;String[] c=t.split("\\s{2,}");if(c.length>1&&!c[0].equalsIgnoreCase("name"))found.add(new App(c[0],c[1],c.length>2?c[2]:"",c[0],installed("snap",List.of("list"),c[0]),"Snap Store","Not reported"));}return found;
     }
-    private void refreshSnapService(){boolean snap=source.getSelectedItem()==Source.SNAP;snapBanner.setVisible(snap&&!snapActive());if(snap&&!snapBanner.isVisible())setStatus("Snap service is active.");}
+    private void refreshSnapService(){boolean snap=source.getSelectedItem()==Source.SNAP;boolean installed=snapInstalled();
+        if(installed){snapText.setText("Snap service is off. Enable snapd.socket to browse and install Snap apps.");snapButton.setText("Enable Snap Service");}
+        else{snapText.setText("Snap isn't installed. snapd comes from the AUR: Shelly can build it, then enable it here.");snapButton.setText("Install snapd");}
+        snapBanner.setVisible(snap&&!(installed&&snapActive()));if(snap)setStatus(snapBanner.isVisible()?(installed?"Snap is unavailable until snapd.socket is enabled.":"Snap isn't installed."):"Snap service is active.");}
+    private boolean snapInstalled(){return HubCore.snapInstalled(args->{try{return String.join("\n",command(args));}catch(Exception ex){throw new IllegalStateException(ex);}});}
+    private void installSnapd(){if(JOptionPane.showConfirmDialog(this,"Build and install snapd from the AUR with Shelly? It opens in a terminal so you can read the build.\n\n$ "+String.join(" ",HubCore.snapInstallCommand()),"Install snapd",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
+        try{new ProcessBuilder(HubCore.snapInstallCommand()).start();setStatus("Opened Shelly in a terminal. When snapd is installed, choose Enable Snap Service.");}catch(Exception ex){error("Could not open Shelly",rootMessage(ex));}}
     private boolean snapActive(){return HubCore.snapServiceActive(args->{try{return String.join("\n",command(args));}catch(Exception ex){throw new IllegalStateException(ex);}});}
     private void enableSnapService(){if(JOptionPane.showConfirmDialog(this,"Enable the system Snap socket now? This needs administrator authentication.","Enable Snap Service",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
         busy(true,"Enabling Snap service…");new SwingWorker<List<String>,Void>(){protected List<String> doInBackground()throws Exception{return command(HubCore.snapEnableCommand());}

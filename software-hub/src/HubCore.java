@@ -43,6 +43,17 @@ public final class HubCore {
         return List.of("pkexec", "systemctl", "enable", "--now", "snapd.socket");
     }
 
+    /** snapd isn't in the Arch or CachyOS repositories, only the AUR: Shelly builds it, in a terminal you can read. */
+    public static List<String> snapInstallCommand() {
+        return List.of("konsole", "--separate", "--hold", "-e", "shelly", "install", "aur", "snapd");
+    }
+
+    /** Whether snapd is installed: systemd knows its socket unit (the runner answers list-unit-files). */
+    public static boolean snapInstalled(Function<List<String>, String> runner) {
+        try { return runner.apply(List.of("systemctl", "list-unit-files", "snapd.socket", "--no-legend")).contains("snapd.socket"); }
+        catch (RuntimeException ex) { return false; }
+    }
+
     /** Runs the supplied command and interprets only systemctl's exact active state. */
     public static boolean snapServiceActive(Function<List<String>, String> runner) {
         try { return "active".equals(runner.apply(List.of("systemctl", "is-active", "snapd.socket")).trim()); }
@@ -53,8 +64,8 @@ public final class HubCore {
     public record FeaturedCategory(String name, List<FeaturedApp> apps) {}
     public static final List<FeaturedCategory> FEATURED = List.of(
         new FeaturedCategory("RBIndustries Suite", List.of(
-            new FeaturedApp("EDX-Studio", "edx-studio", Source.AUR), new FeaturedApp("EDX-Quill", "edx-quill", Source.AUR),
-            new FeaturedApp("RBIScript", "rbiscript", Source.SYSTEM), new FeaturedApp("RB-Term", "rb-term", Source.SYSTEM),
+            new FeaturedApp("EDX Quill", "edx-quill-bin", Source.SYSTEM), new FeaturedApp("EDX Live Weather", "edx-live-weather", Source.SYSTEM),
+            new FeaturedApp("RBIScript", "rbiscript-bin", Source.SYSTEM), new FeaturedApp("RB-Term", "rb-term", Source.SYSTEM),
             new FeaturedApp("RB-Files", "rb-files", Source.SYSTEM), new FeaturedApp("RBiPlaneDE", "rbiplanede", Source.SYSTEM))),
         new FeaturedCategory("Gaming & VR", List.of(
             new FeaturedApp("Steam", "steam", Source.SYSTEM), new FeaturedApp("Proton-GE", "proton-ge-custom-bin", Source.AUR),
