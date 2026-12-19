@@ -17,11 +17,16 @@ pacman -Sy --noconfirm cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist 
 pacman-key --populate cachyos >/dev/null
 cp "$conf.arch" "$conf"
 python3 - "$conf" <<'PY'
+import re
 import sys
 p = sys.argv[1]
 s = open(p).read()
 cachy = "".join(f"[{r}]\nInclude = /etc/pacman.d/cachyos-v3-mirrorlist\n\n" for r in ("cachyos-v3", "cachyos-core-v3", "cachyos-extra-v3"))
 cachy += "[cachyos]\nInclude = /etc/pacman.d/cachyos-mirrorlist\n\n"
+# CachyOS's v3 packages are built for x86_64_v3, which Arch's pacman takes only when told
+s, n = re.subn(r"(?m)^#?\s*Architecture\s*=.*$", "Architecture = x86_64 x86_64_v3", s, count=1)
+if n != 1:
+    sys.exit("no Architecture line in pacman.conf")
 i = s.index("\n[core]\n")
 s = s[:i + 1] + cachy + s[i + 1:]
 s += "\n[rbi]\nSigLevel = Optional TrustAll\nServer = https://github.com/Edx-X11/rbi-packages/releases/download/repo\n"
