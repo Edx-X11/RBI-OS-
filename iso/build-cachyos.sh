@@ -24,7 +24,7 @@ version="${ISO_VERSION:-$(date -u +%Y.%m.%d)}"
 
 validate() {
     local scripts=("$here/build-cachyos.sh" "$here/cachyos/configure-limine" "$here/cachyos/install-rbi-os" "$here/../software-hub/build.sh"
-                   "$here/../tests/configure_limine_test.sh" "$here/install_test.sh")
+                   "$here/../tests/configure_limine_test.sh" "$here/install_test.sh" "$here/../tests/cachyos-host-repos.sh")
     bash -n "${scripts[@]}"
     if command -v shellcheck >/dev/null; then shellcheck "${scripts[@]}"; else echo "shellcheck not installed; bash syntax checks passed." >&2; fi
     for file in "$here/cachyos/branding/rbi-os/branding.desc" "$here/cachyos/branding/rbi-os/stylesheet.qss" \

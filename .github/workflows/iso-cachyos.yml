@@ -41,18 +41,10 @@ jobs:
           docker run --rm --privileged -v "$PWD:/src" -v /tmp/cachyos-calamares:/tmp/cachyos-calamares -w /src -e ISO_VERSION="$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}" \
             ghcr.io/archlinux/archlinux:latest bash -euo pipefail -c '
               pacman -Syu --noconfirm --needed archiso mkinitcpio-archiso git squashfs-tools grub sudo jdk21-openjdk curl python python-yaml >/dev/null
-              pacman-key --init >/dev/null
-              # CachyOS signs its packages; pacstrap checks them against this computer'"'"'s keyring
-              key=F3B607488DB35A47
-              pacman-key --recv-keys "$key" --keyserver hkps://keyserver.ubuntu.com \
-                || pacman-key --recv-keys "$key" --keyserver hkps://keys.openpgp.org
-              pacman-key --lsign-key "$key" >/dev/null
-              printf "\n[cachyos]\nServer = https://mirror.cachyos.org/repo/\$arch/\$repo\n" >> /etc/pacman.conf
-              pacman -Sy --noconfirm cachyos-keyring >/dev/null
-              pacman-key --populate cachyos >/dev/null
+              # CachyOS signs its packages (mkarchiso checks them against this keyring), and the installer
+              # uses its x86-64-v3 repositories on most PCs: check the install list against those
+              bash tests/cachyos-host-repos.sh
               # everything the installer will install on top of the base must exist today
-              printf "\n[rbi]\nSigLevel = Optional TrustAll\nServer = https://github.com/Edx-X11/rbi-packages/releases/download/repo\n" >> /etc/pacman.conf
-              pacman -Sy >/dev/null
               pkgs=$(python3 tests/install_packages.py /tmp/cachyos-calamares/src/modules/netinstall/netinstall.yaml)
               pacman -Sp --noconfirm --print-format "%n %v %r" $pkgs > /tmp/resolved.txt
               echo "the installer'"'"'s packages all resolve: $(wc -l < /tmp/resolved.txt) with dependencies"
@@ -126,16 +118,7 @@ jobs:
           docker run --rm --privileged -v /dev:/dev -v "$PWD:/src" -v /tmp:/host-tmp -w /src -e RBI_KERNEL_ELF=/host-tmp/rbi-kernel.elf \
             ghcr.io/archlinux/archlinux:latest bash -euo pipefail -c '
               pacman -Syu --noconfirm --needed arch-install-scripts gptfdisk dosfstools btrfs-progs python python-yaml util-linux >/dev/null
-              pacman-key --init >/dev/null
-              key=F3B607488DB35A47
-              pacman-key --recv-keys "$key" --keyserver hkps://keyserver.ubuntu.com \
-                || pacman-key --recv-keys "$key" --keyserver hkps://keys.openpgp.org
-              pacman-key --lsign-key "$key" >/dev/null
-              printf "\n[cachyos]\nServer = https://mirror.cachyos.org/repo/\$arch/\$repo\n" >> /etc/pacman.conf
-              pacman -Sy --noconfirm cachyos-keyring >/dev/null
-              pacman-key --populate cachyos >/dev/null
-              printf "\n[rbi]\nSigLevel = Optional TrustAll\nServer = https://github.com/Edx-X11/rbi-packages/releases/download/repo\n" >> /etc/pacman.conf
-              pacman -Sy >/dev/null
+              bash tests/cachyos-host-repos.sh
               bash iso/install_test.sh /host-tmp/cachyos-calamares /src/disk/rbi-os-installed.img'
           sudo chown -R "$(id -u)" disk
           ls -la disk
