@@ -14,14 +14,15 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: iso-cachyos-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   iso:
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    # an ISO build is long: let it finish, and build the newest push after it
+    concurrency:
+      group: iso-cachyos-iso-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - name: Make room (the CachyOS image needs about 15 GB to build)
         run: |
@@ -102,6 +103,9 @@ jobs:
     # UEFI and BIOS until the Rose desktop draws: what someone gets after installing.
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    concurrency:
+      group: iso-cachyos-install-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - name: Make room
         run: |
