@@ -22,8 +22,9 @@ sudo pacman -Sy --noconfirm cachyos-calamares cachyos-installer-libs
     printf 'RBI OS install started (UTC): %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S')"
     printf 'Firmware: %s\n' "$([ -d /sys/firmware/efi ] && echo UEFI || echo BIOS)"
 } > "$log"
-sudo python3 /usr/local/bin/rbi-calamares-setup >> "$log" 2>&1 || {
+# (pipefail: if the setup fails, so does this line)
+if ! sudo python3 /usr/local/bin/rbi-calamares-setup 2>&1 | tee -a "$log" >/dev/null; then
     echo "Couldn't set up the installer; see $log" >&2
     exit 1
-}
+fi
 exec pkexec-wrapper calamares -D6 >> "$log" 2>&1
