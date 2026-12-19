@@ -22,6 +22,7 @@ ap.add_argument("--base")
 args = ap.parse_args()
 here = os.path.dirname(os.path.abspath(__file__))
 SKIP = {"plasma-login-manager", "cachyos-packageinstaller", "cachyos-hello"}
+LOCALE = "en-gb"
 
 groups = yaml.safe_load(open(args.netinstall, encoding="utf-8"))
 groups += yaml.safe_load(open(os.path.join(here, "../iso/cachyos/rbi-group.yaml"), encoding="utf-8"))
@@ -37,6 +38,8 @@ def walk(gs):
         if g.get("selected", False) or g.get("name") == "KDE-Desktop":
             for p in g.get("packages") or []:
                 name = p if isinstance(p, str) else p.get("name")
+                # Calamares fills in $LOCALE from the language chosen (en-GB here: RBI OS is made in Glasgow)
+                name = name.replace("$LOCALE", LOCALE) if name else name
                 if name and name not in SKIP:
                     out.append(name)
             walk(g.get("subgroups"))

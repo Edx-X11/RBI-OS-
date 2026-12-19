@@ -40,7 +40,7 @@ jobs:
         run: |
           docker run --rm --privileged -v "$PWD:/src" -v /tmp/cachyos-calamares:/tmp/cachyos-calamares -w /src -e ISO_VERSION="$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}" \
             ghcr.io/archlinux/archlinux:latest bash -euo pipefail -c '
-              pacman -Syu --noconfirm --needed archiso mkinitcpio-archiso git squashfs-tools grub sudo jdk21-openjdk curl python >/dev/null
+              pacman -Syu --noconfirm --needed archiso mkinitcpio-archiso git squashfs-tools grub sudo jdk21-openjdk curl python python-yaml >/dev/null
               pacman-key --init >/dev/null
               # CachyOS signs its packages; pacstrap checks them against this computer'"'"'s keyring
               key=F3B607488DB35A47
