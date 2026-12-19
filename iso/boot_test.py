@@ -13,6 +13,7 @@ import argparse
 import base64
 import io
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -86,6 +87,17 @@ def wait_for(text, seconds):
     return False
 
 
+def wait_for_re(pattern, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if re.search(pattern, log_text()):
+            return True
+        if qemu.poll() is not None:
+            return False
+        time.sleep(2)
+    return False
+
+
 def monitor_cmd(line):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(monitor)
@@ -126,7 +138,8 @@ def rose_share(img):
 
 try:
     limit = 420 if kvm else 1500
-    check(wait_for("[    0.", limit // 3), "the kernel starts (its messages reach the serial port)")
+    # any timestamped kernel message: a quiet kernel (CachyOS's live one) prints only a few, later than 0 s
+    check(wait_for_re(r"\[\s*\d+\.\d{6}\]", limit // 3), "the kernel starts (its messages reach the serial port)")
     check(wait_for(READY, limit), WHAT)
     started = wait_for(STARTING, limit // 2)
     check(started, "the display manager is running (SDDM, logging the live user in)")
