@@ -78,6 +78,12 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          # The whole ISO goes to SourceForge (GitHub takes files of up to 2 GiB). Set these in the repository's
+          # settings: secrets SF_SSH_KEY (a private key whose public half is on the SourceForge account) and
+          # SF_USER, and the variable SF_PROJECT (the project's short name). Without them, it's published in parts.
+          SF_SSH_KEY: ${{ secrets.SF_SSH_KEY }}
+          SF_USER: ${{ secrets.SF_USER }}
+          SF_PROJECT: ${{ vars.SF_PROJECT }}
         run: |
           tag="cachyos-$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}"
           iso_name=$(basename "$ISO")
@@ -86,7 +92,25 @@ jobs:
           cp ../boot-test/bios-desktop.png live-desktop.png 2>/dev/null || true
           files=("$iso_name")
           get="Write \`$iso_name\` to a USB stick"
-          if [ "$ISO_SIZE" -ge 2147483648 ]; then
+          sf_url=""
+          if [ -n "$SF_SSH_KEY" ] && [ -n "$SF_USER" ] && [ -n "$SF_PROJECT" ]; then
+            install -d -m 700 ~/.ssh
+            printf '%s\n' "$SF_SSH_KEY" > ~/.ssh/sf_key && chmod 600 ~/.ssh/sf_key
+            ssh-keyscan -t ed25519,rsa frs.sourceforge.net >> ~/.ssh/known_hosts 2>/dev/null
+            dest="/home/frs/project/$SF_PROJECT/cachyos/$tag"
+            if rsync -e "ssh -i ~/.ssh/sf_key -o BatchMode=yes" --mkpath --partial --timeout=120 \
+                 "$iso_name" SHA256SUMS "$SF_USER@frs.sourceforge.net:$dest/"; then
+              sf_url="https://sourceforge.net/projects/$SF_PROJECT/files/cachyos/$tag/$iso_name/download"
+              echo "Uploaded to SourceForge: $sf_url"
+            else
+              echo "::warning::The upload to SourceForge failed, so the ISO was published on GitHub in parts instead."
+            fi
+            rm -f ~/.ssh/sf_key
+          fi
+          if [ -n "$sf_url" ]; then
+            files=()
+            get="**[Download $iso_name from SourceForge]($sf_url)** ($((ISO_SIZE / 1048576)) MiB, one file; GitHub takes files of up to 2 GiB). Check it against \`SHA256SUMS\` below, then write it to a USB stick"
+          elif [ "$ISO_SIZE" -ge 2147483648 ]; then
             # GitHub takes files of up to 2 GiB: publish the ISO in parts, with how to join them
             split -b 1900M -d -a 1 "$iso_name" "$iso_name.part"
             sha256sum ./"$iso_name".part* >> SHA256SUMS
