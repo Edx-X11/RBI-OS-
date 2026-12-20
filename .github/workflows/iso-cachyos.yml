@@ -96,14 +96,25 @@ jobs:
             # one Internet Archive item per release, named like the tag
             item="rbi-os-$tag"
             up() {
-              curl --fail --silent --show-error --location --retry 3 --retry-delay 20 \
-                --header "authorization: LOW $IA_ACCESS_KEY:$IA_SECRET_KEY" \
-                --header "x-amz-auto-make-bucket:1" --header "x-archive-queue-derive:0" \
-                --header "x-archive-meta-mediatype:software" --header "x-archive-meta-collection:opensource_media" \
-                --header "x-archive-meta-title:RBI OS $tag (CachyOS base)" \
-                --header "x-archive-meta-creator:RBIndustries" --header "x-archive-meta-licenseurl:https://opensource.org/licenses/MIT" \
-                --header "x-archive-meta-description:RBI OS live ISO: KDE Plasma with RBiPlaneDE and the RBI apps on CachyOS. https://os.etworks.xyz/" \
-                --upload-file "$1" "https://s3.us.archive.org/$item/$1"
+              # The Archive answers 503 "SlowDown" when it is busy and asks to try again: wait and retry,
+              # and show what it said if it still refuses (its replies hold no secrets).
+              local try code
+              for try in 1 2 3 4 5 6; do
+                code=$(curl --silent --show-error --location --output /tmp/ia-reply.txt --write-out '%{http_code}' \
+                  --header "authorization: LOW $IA_ACCESS_KEY:$IA_SECRET_KEY" \
+                  --header "x-amz-auto-make-bucket:1" --header "x-archive-queue-derive:0" \
+                  --header "x-archive-meta-mediatype:software" --header "x-archive-meta-collection:opensource_media" \
+                  --header "x-archive-meta-title:RBI OS $tag (CachyOS base)" \
+                  --header "x-archive-meta-creator:RBIndustries" --header "x-archive-meta-licenseurl:https://opensource.org/licenses/MIT" \
+                  --header "x-archive-meta-description:RBI OS live ISO: KDE Plasma with RBiPlaneDE and the RBI apps on CachyOS. https://os.etworks.xyz/" \
+                  --upload-file "$1" "https://s3.us.archive.org/$item/$1") || code="curl failed"
+                if [ "$code" = 200 ]; then return 0; fi
+                echo "Internet Archive, $1, try $try: HTTP $code"
+                head -c 600 /tmp/ia-reply.txt 2>/dev/null | tr '\n' ' '; echo
+                case "$code" in 401|403) return 1 ;; esac    # wrong keys or not allowed: retrying won't help
+                sleep $((try * 45))
+              done
+              return 1
             }
             if up SHA256SUMS && up "$iso_name"; then
               full_url="https://archive.org/download/$item/$iso_name"
