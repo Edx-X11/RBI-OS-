@@ -5,9 +5,9 @@ RBI OS is RBIndustries' operating system. This repository holds two parts of it:
 - **The RBI Kernel** (`kernel/`): a kernel written in [RBIScript](https://script.etworks.xyz/) and compiled to
   machine code with `rbis build`. It starts through the Limine bootloader on UEFI and BIOS machines, draws an E_DX
   Rose screen, takes keyboard input and runs the `rbi>` shell. This part exists and is tested on every change.
-- **The RBI OS distribution** (`iso/cachyos/`): a CachyOS-based desktop profile with RBiPlaneDE, RBIndustries apps,
-  a Rose-themed Software Hub, and a Calamares installer overlay. Its ISO and installed boot flow still need Linux
-  build and virtual-machine verification. See [[RBI OS Distribution|RBI-OS-Distribution]].
+- **The RBI OS distribution** (`iso/cachyos/`): CachyOS underneath, RBiPlaneDE and the RBIndustries apps on top, a
+  Rose Software Hub, and CachyOS's Calamares installer set up for RBI OS. CI builds the live ISO and boots an
+  installed RBI OS on UEFI and BIOS to the desktop. See [[RBI OS Distribution|RBI-OS-Distribution]].
 
 ## What the RBI Kernel does today
 

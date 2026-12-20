@@ -10,25 +10,30 @@ RBI OS is RBIndustries' operating system. This repository contains both a CachyO
 
 ## RBI OS desktop distribution
 
-The Linux distribution is based on CachyOS and Arch. Its custom desktop is [RBiPlaneDE](https://github.com/Edx-X11/RBiPlaneDE), with [RB-Term](https://github.com/Edx-X11/-RB-Term), [RB-Files](https://github.com/Edx-X11/RB-Files), RBIScript, and other apps delivered through the [RBI package repository](https://github.com/Edx-X11/rbi-packages). The Rose-themed **Software Hub** integrates RBI/CachyOS/Arch repositories, AUR through Shelly, Flatpak, and Snap.
+![An installed RBI OS, booted from its own disk by CI](docs/screenshot-installed.png)
 
-The CachyOS live-image profile and Calamares installer overlay are under `iso/cachyos/`. It configures Limine, a Btrfs-first installer with Snapper support, an RBI Kernel boot entry, and the Hub desktop launcher. The optional `linux-rbios` entry appears only when that kernel is installed; the RBI package repository does not currently publish that desktop kernel. The CachyOS image itself still needs Linux-host build and live/installed VM boot checks before it can be treated as a release-ready installer.
+RBI OS is a desktop Linux distribution on [CachyOS](https://cachyos.org) and Arch: CachyOS's kernels and optimised
+repositories underneath, KDE Plasma in [RBiPlaneDE](https://github.com/Edx-X11/RBiPlaneDE) on top, with
+[RB-Term](https://github.com/Edx-X11/-RB-Term), [RB-Files](https://github.com/Edx-X11/RB-Files), RBIScript and the
+other RBIndustries apps from the [RBI packages](https://packages.etworks.xyz/), Btrfs with snapshots, the Limine boot
+menu (with the RBI Kernel as another entry), and the Rose **Software Hub** for the repositories, the AUR, Flathub and
+Snap.
 
-On an Arch or CachyOS build host, run the offline checks with:
+- **Install** with CachyOS's own Calamares installer, set up for RBI OS when it starts (`iso/cachyos/`).
+- **Tested in CI** on every change: the live ISO is built and booted, every package the installer adds is checked
+  to exist, and an RBI OS installed onto a disk the way the installer does it boots on UEFI and BIOS to the
+  RBiPlaneDE desktop (the picture above).
+- **Download** the `cachyos-…` [pre-releases](https://github.com/Edx-X11/RBI-OS-/releases) (in parts: the ISO is
+  over GitHub's 2 GiB limit; the notes say how to join them).
 
 ```sh
-bash iso/build-cachyos.sh --validate
+bash iso/build-cachyos.sh --validate          # quick checks
+sudo bash iso/build-cachyos.sh out-cachyos     # build the ISO on Arch or CachyOS
 ```
 
-Build the ISO as root with `archiso`, Git, curl, a Java 21 JDK, `shellcheck`, and the CachyOS/Arch image dependencies installed:
-
-```sh
-sudo bash iso/build-cachyos.sh out-cachyos
-```
-
-The builder pins the upstream CachyOS profile and Calamares revision. The older Arch live preview is still available from the [pre-releases](https://github.com/Edx-X11/RBI-OS-/releases); its installer remains E_DX's Arch install script and its QEMU workflow is separate from the CachyOS profile.
-
-More detail: [RBI OS distribution](https://github.com/Edx-X11/RBI-OS-/wiki/RBI-OS-Distribution), [live ISO](https://github.com/Edx-X11/RBI-OS-/wiki/Live-ISO), and [Software Hub](software-hub/README.md).
+More: [RBI OS distribution](https://github.com/Edx-X11/RBI-OS-/wiki/RBI-OS-Distribution) (what you get, how the
+installer is set up, how it's tested), [Software Hub](software-hub/README.md), and the older Arch-based
+[live preview](https://github.com/Edx-X11/RBI-OS-/wiki/Live-ISO).
 
 ## The RBI Kernel
 

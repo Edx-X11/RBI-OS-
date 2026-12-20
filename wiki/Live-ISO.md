@@ -6,10 +6,9 @@ RB-Term, RB-Files, RBIScript, EDX Quill, RBI Crate, E_DX Rose, the RBI Kernel im
 
 ![RBI OS live, booted in QEMU by CI](https://raw.githubusercontent.com/Edx-X11/RBI-OS-/main/docs/screenshot-live.png)
 
-This is the **Arch-based live preview**, kept separate from the CachyOS/Calamares development profile. It runs Arch's
-kernel and repositories and its current installer is E_DX's Arch install script. The CachyOS builder is
-`iso/build-cachyos.sh`; it has a Rose Calamares overlay and Software Hub but still needs its Linux-host build and
-installed-system VM checks (see [[RBI OS Distribution|RBI-OS-Distribution]]).
+This is the **Arch-based live preview** (`live-…` pre-releases). It runs Arch's kernel and repositories, and its
+installer is E_DX's Arch install script. RBI OS itself is now built on CachyOS, with CachyOS's Calamares installer:
+see [[RBI OS Distribution|RBI-OS-Distribution]] and the `cachyos-…` pre-releases.
 
 ## Try it
 

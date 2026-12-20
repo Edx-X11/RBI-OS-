@@ -25,4 +25,11 @@ class HubCoreTest {
         assertFalse(HubCore.snapServiceActive(args -> { throw new RuntimeException("not installed"); }));
         assertEquals(List.of("pkexec","systemctl","enable","--now","snapd.socket"), HubCore.snapEnableCommand());
     }
+
+    @Test void knowsWhetherSnapdIsInstalled() {
+        assertTrue(HubCore.snapInstalled(args -> { assertEquals(List.of("systemctl","list-unit-files","snapd.socket","--no-legend"),args); return "snapd.socket disabled enabled\n"; }));
+        assertFalse(HubCore.snapInstalled(args -> "\n"));
+        assertFalse(HubCore.snapInstalled(args -> { throw new RuntimeException("no systemctl"); }));
+        assertEquals(List.of("konsole","--separate","--hold","-e","shelly","install","aur","snapd"), HubCore.snapInstallCommand());
+    }
 }

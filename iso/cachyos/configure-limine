@@ -1,24 +1,52 @@
 #!/usr/bin/env bash
+# RBI OS: run by the installer inside the new system, after CachyOS's Calamares has installed Limine.
+#
+# CachyOS manages the kernel entries in limine.conf (limine-entry-tool, from /etc/default/limine) and the
+# snapshot entries (limine-snapper-sync), so this script only adds to that file and never rewrites it:
+#   - the RBI OS name on the boot menu, and on the installed system's own entries,
+#   - a second entry for the RBI Kernel (a Limine-protocol kernel, so it needs Limine itself to boot it),
+#   - Snapper on the Btrfs root, if the installer hasn't set it up, so snapshots show in the menu.
+# Safe to run again: everything it adds, it adds once.
 set -euo pipefail
 
-template=/usr/share/rbi-os/limine.conf
-target=/boot/limine.conf
-root_uuid="$(findmnt -no UUID /)"
-[[ -n "$root_uuid" ]] || { echo "Could not determine installed root UUID" >&2; exit 1; }
-install -D -m 0644 "$template" "$target"
-sed -i "s/@ROOT_UUID@/$root_uuid/g" "$target"
+# RBI_TEST_ROOT: a folder standing in for / (tests/configure_limine_test.sh); empty on a real install.
+root="${RBI_TEST_ROOT:-}"
+kernel_src="$root/usr/share/rbi-os/rbi-kernel.elf"
 
-# Create a root Snapper configuration on the Btrfs root before enabling snapshot boot sync.
-if ! snapper -c root get-config >/dev/null 2>&1; then
-    snapper -c root create-config /
+# limine.conf lives on the EFI system partition: /boot on RBI OS, but look where Limine would.
+conf=""
+for c in /boot/limine.conf /boot/limine/limine.conf /boot/efi/limine.conf /efi/limine.conf /boot/EFI/BOOT/limine.conf; do
+    c="$root$c"
+    if [ -f "$c" ]; then conf="$c"; break; fi
+done
+if [ -z "$conf" ]; then
+    echo "rbi-configure-limine: no limine.conf (the installer chose another boot loader); nothing to do"
+    exit 0
 fi
-systemctl enable snapper-timeline.timer snapper-cleanup.timer
+esp="$(dirname "$conf")"
+case "$esp" in */limine|*/EFI/BOOT) esp="$(dirname "$esp")" ;; esac
+case "$esp" in */EFI) esp="$(dirname "$esp")" ;; esac
 
-# Keep a real second entry only when the optional linux-rbios kernel is installed.
-if [[ -e /boot/vmlinuz-linux-rbios && -e /boot/initramfs-linux-rbios.img ]]; then
-    sed -i 's|^#\(/RBI OS (linux-rbios)\)|\1|; s|^#\(    protocol: linux\)$|\1|; s|^#\(    path: boot():/vmlinuz-linux-rbios\)$|\1|; s|^#\(    cmdline:.*\)$|\1|; s|^#\(    module_path:.*linux-rbios.*\)$|\1|' "$target"
+if ! grep -q '^interface_branding:' "$conf"; then
+    sed -i '1i interface_branding: RBI OS\ninterface_branding_color: 5' "$conf"
 fi
-if [[ -e /etc/limine-snapper-sync.conf ]]; then
-    sed -i 's/^TARGET_OS_NAME=".*"/TARGET_OS_NAME="RBI OS"/' /etc/limine-snapper-sync.conf
+
+# The installed system's entries sit under the OS's name, which limine-entry-tool takes from os-release ("CachyOS").
+# It finds its entries again by the machine-id comment under the name, so the name can be ours.
+sed -i -E 's|^/(\+?)CachyOS[[:space:]]*$|/\1RBI OS|' "$conf"
+
+if [ -f "$kernel_src" ] && ! grep -q '^/RBI Kernel' "$conf"; then
+    install -D -m 0644 "$kernel_src" "$esp/rbi-kernel.elf"
+    printf '\n/RBI Kernel (the bare-metal RBIScript shell)\n    comment: RBI OS: the RBI Kernel, written in RBIScript. Type help at its prompt.\n    protocol: limine\n    path: boot():/rbi-kernel.elf\n' >> "$conf"
 fi
-systemctl enable limine-snapper-sync.service
+
+# Snapshots: CachyOS's installer usually sets these up already.
+if [ -z "$root" ] && [ "$(findmnt -no FSTYPE / 2>/dev/null)" = btrfs ] && command -v snapper >/dev/null; then
+    if ! snapper --no-dbus -c root get-config >/dev/null 2>&1; then
+        snapper --no-dbus -c root create-config / || echo "rbi-configure-limine: couldn't set up Snapper; skipping"
+    fi
+    for unit in snapper-timeline.timer snapper-cleanup.timer limine-snapper-sync.service; do
+        if [ -e "/usr/lib/systemd/system/$unit" ]; then systemctl enable "$unit" >/dev/null 2>&1 || true; fi
+    done
+fi
+echo "rbi-configure-limine: $conf has the RBI OS name and the RBI Kernel entry"
