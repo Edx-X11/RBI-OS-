@@ -131,7 +131,7 @@ jobs:
             split -b 1900M -d -a 1 "$iso_name" "$iso_name.part"
             sha256sum ./"$iso_name".part* >> SHA256SUMS
             files=("$iso_name".part*)
-            get="Download every \`$iso_name.part…\` file and join them into \`$iso_name\`: on Linux or macOS \`cat $iso_name.part* > $iso_name\`, on Windows (Command Prompt) \`copy /b $(ls "$iso_name".part* | tr '\n' '+' | sed 's/+$//') $iso_name\`. Check it against \`SHA256SUMS\`, then write it to a USB stick"
+            get="Download every \`$iso_name.part…\` file and join them into \`$iso_name\`: on Linux or macOS \`cat $iso_name.part* > $iso_name\`, on Windows (PowerShell or Command Prompt, in the folder with the parts) \`cmd /c copy /b $(ls "$iso_name".part* | tr '\n' '+' | sed 's/+$//') $iso_name\`. Check it against \`SHA256SUMS\`, then write it to a USB stick"
           fi
           cat > notes.md <<NOTES
           **RBI OS on CachyOS**: KDE Plasma with RBiPlaneDE, RB-Term, RB-Files and the RBI apps, on CachyOS's optimised kernels and repositories.
