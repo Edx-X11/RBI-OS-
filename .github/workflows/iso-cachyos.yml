@@ -97,7 +97,7 @@ jobs:
             item="rbi-os-$tag"
             up() {
               # The Archive answers 503 "SlowDown" when it is busy and asks to try again: wait and retry,
-              # and show what it said if it still refuses (its replies hold no secrets).
+              # and show what it said if it still refuses.
               local try code
               for try in 1 2 3 4 5 6; do
                 code=$(curl --silent --show-error --location --output /tmp/ia-reply.txt --write-out '%{http_code}' \
@@ -110,7 +110,10 @@ jobs:
                   --upload-file "$1" "https://s3.us.archive.org/$item/$1") || code="curl failed"
                 if [ "$code" = 200 ]; then return 0; fi
                 echo "Internet Archive, $1, try $try: HTTP $code"
-                head -c 600 /tmp/ia-reply.txt 2>/dev/null | tr '\n' ' '; echo
+                # the reply can name the account's email address: keep that out of this public log
+                head -c 600 /tmp/ia-reply.txt 2>/dev/null | tr '\n' ' ' | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/(address hidden)/g'; echo
+                # flagged by the Archive's spam filter: only the Archive can lift that, so don't keep trying
+                if grep -q "appears to be spam" /tmp/ia-reply.txt 2>/dev/null; then return 1; fi
                 case "$code" in 401|403) return 1 ;; esac    # wrong keys or not allowed: retrying won't help
                 sleep $((try * 45))
               done
