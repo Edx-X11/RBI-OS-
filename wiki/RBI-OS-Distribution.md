@@ -73,7 +73,7 @@ Kernel release (the newest by default).
 
 ## Downloads
 
-CachyOS-based ISOs are published from `main` as `cachyos-…` pre-releases. They're about 3 GiB, over GitHub's 2 GiB
+CachyOS-based ISOs are published from `main` as `cachyos-…` pre-releases. The whole ISO is on the Internet Archive, linked from each release (once that upload is set up; until then it comes in parts). They're about 3 GiB, over GitHub's 2 GiB
 limit for one file, so they come in parts: download them all, join them (`cat rbi-os-cachyos-….iso.part* >
 rbi-os-cachyos-….iso`, or `copy /b` on Windows: the release notes give the exact command) and check the result
 against `SHA256SUMS`.

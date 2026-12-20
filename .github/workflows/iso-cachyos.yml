@@ -78,6 +78,11 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          # The whole ISO goes to the Internet Archive (GitHub takes files of up to 2 GiB). Set the secrets
+          # IA_ACCESS_KEY and IA_SECRET_KEY in the repository's settings (the account's keys from
+          # https://archive.org/account/s3.php). Without them, the ISO is published in parts.
+          IA_ACCESS_KEY: ${{ secrets.IA_ACCESS_KEY }}
+          IA_SECRET_KEY: ${{ secrets.IA_SECRET_KEY }}
         run: |
           tag="cachyos-$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}"
           iso_name=$(basename "$ISO")
@@ -86,7 +91,31 @@ jobs:
           cp ../boot-test/bios-desktop.png live-desktop.png 2>/dev/null || true
           files=("$iso_name")
           get="Write \`$iso_name\` to a USB stick"
-          if [ "$ISO_SIZE" -ge 2147483648 ]; then
+          full_url=""
+          if [ -n "$IA_ACCESS_KEY" ] && [ -n "$IA_SECRET_KEY" ]; then
+            # one Internet Archive item per release, named like the tag
+            item="rbi-os-$tag"
+            up() {
+              curl --fail --silent --show-error --location --retry 3 --retry-delay 20 \
+                --header "authorization: LOW $IA_ACCESS_KEY:$IA_SECRET_KEY" \
+                --header "x-amz-auto-make-bucket:1" --header "x-archive-queue-derive:0" \
+                --header "x-archive-meta-mediatype:software" --header "x-archive-meta-collection:opensource_media" \
+                --header "x-archive-meta-title:RBI OS $tag (CachyOS base)" \
+                --header "x-archive-meta-creator:RBIndustries" --header "x-archive-meta-licenseurl:https://opensource.org/licenses/MIT" \
+                --header "x-archive-meta-description:RBI OS live ISO: KDE Plasma with RBiPlaneDE and the RBI apps on CachyOS. https://os.etworks.xyz/" \
+                --upload-file "$1" "https://s3.us.archive.org/$item/$1"
+            }
+            if up SHA256SUMS && up "$iso_name"; then
+              full_url="https://archive.org/download/$item/$iso_name"
+              echo "Uploaded to the Internet Archive: $full_url"
+            else
+              echo "::warning::The upload to the Internet Archive failed, so the ISO was published on GitHub in parts instead."
+            fi
+          fi
+          if [ -n "$full_url" ]; then
+            files=()
+            get="**[Download $iso_name from the Internet Archive]($full_url)** ($((ISO_SIZE / 1048576)) MiB, one file; GitHub takes files of up to 2 GiB; a new upload can take a few minutes to appear). Check it against \`SHA256SUMS\` below, then write it to a USB stick"
+          elif [ "$ISO_SIZE" -ge 2147483648 ]; then
             # GitHub takes files of up to 2 GiB: publish the ISO in parts, with how to join them
             split -b 1900M -d -a 1 "$iso_name" "$iso_name.part"
             sha256sum ./"$iso_name".part* >> SHA256SUMS
