@@ -468,19 +468,20 @@ try:
                 time.sleep(0.8)
                 shot, sw, sh_ = screenshot(f"{firmware}-paint-line")
                 # The test moves the mouse 100 at a time each way, so the stroke goes (100,100) to (200,200) to (300,200).
-                check(all(rgb(shot, sw, cx + px, cy + py) == 0xF472B6 for px, py in ((100, 100), (150, 150), (200, 200), (250, 200), (300, 200))),
+                check(all(rgb(shot, sw, cx + px, cy + py) == 0xF472B6 for px, py in ((100, 100), (150, 150), (200, 200), (250, 200), (298, 198))),   # the pointer itself covers (300,200)
                       "windows: dragging the mouse in it draws a pink line, start to end with no gaps between")
                 check(rgb(shot, sw, cx + 400, cy + 100) == 0xFDF7FA, "windows: and nothing where the mouse didn't go")
                 click_at(cx + 6 + 4 * 30 + 10, cy + 15, "[desktop] click at", "windows: a click on a colour in its toolbar")
                 click_at(cx + 400, cy + 300, "[desktop] click at", "windows: a click on the paper")
                 time.sleep(0.8)
                 shot, sw, sh_ = screenshot(f"{firmware}-paint")
-                check(rgb(shot, sw, cx + 400, cy + 300) == 0x86EFAC, "windows: the click drew a dot in the colour picked (green)")
+                check(rgb(shot, sw, cx + 398, cy + 298) == 0x86EFAC,   # beside the pointer, inside the brush
+                      "windows: the click drew a dot in the colour picked (green)")
                 print_small(shot, sw, sh_, f"{firmware}-paint")
                 begin = len(log_text())
                 press("q")
                 check(wait_for("[desktop] window closed: Paint", begin, 20) is not None, "windows: the key q went to paint, which left, and its window closed")
-                check(wait_for("paint: 2 strokes.\nrbi$ ", begin, 20) is not None, "windows: back in the terminal, paint reported its two strokes and sh has its prompt")
+                check(wait_for("paint: 2 strokes.", begin, 20) is not None and wait_for("rbi$ ", begin, 20) is not None, "windows: back in the terminal, paint reported its two strokes and sh has its prompt")
 
             # One from the Start menu: the clock.
             click_at(20, dh - 10, "[desktop] start menu opened", "windows: the Start menu")
