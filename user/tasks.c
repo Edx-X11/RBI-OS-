@@ -77,6 +77,14 @@ static void check(const char *what, int ok) {
 int shared = 5;
 static char big[20000];
 
+/* A long sum in floating point. The numbers live in the CPU's vector registers while it runs, so if the kernel
+   let another task's registers show through when it switches tasks, the answer would come out different. */
+static double work(double k) {
+    double x = k, step = k * 0.5;
+    for (long i = 0; i < 3000000; i++) x = x * 1.0000001 + step;
+    return x;
+}
+
 int cmain(u64 *sp) {
     (void)sp;
     int status = 0;
@@ -155,6 +163,18 @@ int cmain(u64 *sp) {
     int killed = sys(KILL, child, 9, 0, 0) == 0;
     got = wait_for(child, &status);
     check("a child that spins for ever doesn't stop me: I slept, then ended it", slept >= 90 && slept < 2000 && killed && got == child && (status & 0x7f) == 9);
+
+    /* two children doing floating point at the same time, interrupted by the timer again and again */
+    double want1 = work(1.0), want2 = work(2.0);
+    i64 f1 = sys(FORK, 0, 0, 0, 0);
+    if (f1 == 0) quit(work(1.0) == want1 ? 0 : 1);
+    i64 f2 = sys(FORK, 0, 0, 0, 0);
+    if (f2 == 0) quit(work(2.0) == want2 ? 0 : 1);
+    int right = work(1.0) == want1;
+    int s1 = 1, s2 = 1;
+    wait_for(f1, &s1);
+    wait_for(f2, &s2);
+    check("three tasks do floating point at once and each keeps its own registers", want1 != want2 && right && s1 == 0 && s2 == 0);
 
     /* three children working at once, each for 200 ms: together about 200 ms, not 600 */
     before = now_ms();

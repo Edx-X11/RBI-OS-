@@ -30,6 +30,11 @@ uses the kernel as a person would. It presses real PS/2 keys through QEMU's moni
 answers from the serial port. It checks:
 
 - the boot messages, and that the timer really ticks (about 100 ticks in a second and a half)
+- programs: `hello`, `chello`, `crash`, `tasks`, the Ring 3 shell `sh` with pipes and redirection, and `clib`
+  (a C program linked against musl), each checking itself and printing how many checks passed
+- both kinds of CPU: the UEFI run uses the fullest CPU QEMU emulates (with AVX), the BIOS run QEMU's plain
+  default (SSE only), so both ways of keeping a task's floating point registers are booted. Where the musl the
+  image was built with needs a newer CPU than the plain one, `clib` is reported as `[SKIP]` on that run
 - the screen: a screenshot's top row is the E_DX Rose accent colour, and its background is E_DX Rose
 - every command: `help`, `about`, `mem` (it should report close to QEMU's 256 MiB), `cpuinfo`, `uptime`, `echo`,
   `layout`, `clear`, and an unknown command

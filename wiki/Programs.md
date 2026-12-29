@@ -36,6 +36,18 @@ rbi$ exit
 rbi>
 ```
 
+And C programs written the ordinary way, against a real C library, run too (`printf`, `malloc`, `fopen`, `fork`):
+
+```text
+rbi$ clib one
+Hello from a C program linked against a real C library (musl), on the RBI Kernel.
+I was started as "clib" with 1 argument.
+  ok    printf formats numbers, text and floating point
+  ok    malloc and free, 500 blocks of different sizes
+  ...
+11 of 11 checks passed.
+```
+
 ## Running one
 
 | Type | What happens |
@@ -47,7 +59,7 @@ rbi>
 | Ctrl+C | stops the running program and everything it started (from the keyboard or a serial terminal) |
 | Ctrl+D | on an empty line: tells a program reading the keyboard that the input has ended |
 
-Nine programs are built into the kernel image and put in `/bin` when it starts:
+These programs are built into the kernel image and put in `/bin` when it starts:
 
 | Program | Written in | What it shows |
 |---|---|---|
@@ -56,7 +68,8 @@ Nine programs are built into the kernel image and put in `/bin` when it starts:
 | `crash` | RBIScript (`user/crash.rbis`) | a program breaking the rules is stopped and the kernel carries on |
 | `sh` | C (`user/sh.c`) | a shell in Ring 3: runs programs with `fork`, `execve` and `wait4`; `A \| B` pipes, `> FILE`, `>> FILE`, `< FILE`; `cd`, `pwd`, `exit`, `help` |
 | `ls`, `cat`, `wc`, `echo` | C (`user/*.c`) | the usual small tools, each about thirty lines, built on `user/rbi.h` |
-| `tasks` | C (`user/tasks.c`) | several tasks at once: `fork`, `wait`, pipes both ways, 100,000 bytes through a 4 KiB pipe, `exec` with its output read through a pipe, sleeping, a child that spins for ever being interrupted by the timer, and filling the task table |
+| `clib`, `clibpie` | C with the **musl** C library (`user/libc/clib.c`) | an ordinary C program: `printf` with floating point, `malloc` of 500 blocks and of 3 MiB, `qsort`, files through `fopen`/`fgets`, `opendir`, `fork` with a pipe and `waitpid`, `usleep`, `execlp`. `clib` is linked at fixed addresses, `clibpie` as a static position-independent program. Only in images built where `musl-gcc` is installed (the releases are) |
+| `tasks` | C (`user/tasks.c`) | several tasks at once: `fork`, `wait`, pipes both ways, 100,000 bytes through a 4 KiB pipe, `exec` with its output read through a pipe, sleeping, a child that spins for ever being interrupted by the timer, three tasks doing floating point at once, and filling the task table |
 
 ## What "outside the kernel" means
 
@@ -154,9 +167,20 @@ rbis build user/hello.rbis --target linux -o hello     # runs on Linux as it is.
 Put the source in `user/` and build the kernel: `tools/embed-programs.py` builds everything in `user/` (`.rbis`
 with rbis, `.c` with gcc as a static program with no C library) and the kernel puts them in `/bin` at boot.
 
-C programs can't use a C library yet. `user/rbi.h` stands in for the little a small tool needs: the system calls,
-a start-up that calls `main(argc, argv)`, and a few string helpers; `user/cat.c` is a good one to copy. Everything
-in `user/` also builds and runs on Linux, which is a handy way to check a program before booting it.
+In C there are two ways:
+
+- **With a C library**: put the program in `user/libc/`. It is built with `musl-gcc -static` (musl is a small,
+  MIT-licensed C library; `apt install musl-tools` or `pacman -S musl`), once at fixed addresses and once as a
+  static position-independent program. Use the library as usual. What works is what the system calls above
+  cover: `stdio`, `malloc`, strings, `qsort`, files and folders, `fork`/`exec`/`wait`, pipes, sleeping. What
+  doesn't yet: signals, threads, sockets, `select`/`poll`, environment variables, the current date.
+- **Without one**: put it in `user/`. `user/rbi.h` stands in for the little a small tool needs: the system
+  calls, a start-up that calls `main(argc, argv)`, and a few string helpers; `user/cat.c` is a good one to copy.
+
+Everything in `user/` also builds and runs on Linux, which is a handy way to check a program before booting it.
+
+A C library that your distribution built for newer CPUs (some now build everything for x86-64-v3, with AVX2)
+makes programs that need such a CPU. On an older one the kernel stops them with "invalid opcode" and carries on.
 
 ## Limits, for now
 
@@ -168,8 +192,25 @@ in `user/` also builds and runs on Linux, which is a handy way to check a progra
 - **`fork` copies all of a task's memory** straight away (about 300 KiB for a small program). Copy-on-write
   comes later.
 - **No environment variables** are passed to programs yet, and there is no `/dev`, `/proc`, `poll` or `select`.
-- **Static, fixed-address programs only.** No shared libraries, no position-independent programs. A program built
-  against glibc or musl needs more calls than are here.
+- **Static programs only.** No shared libraries (no dynamic loader yet). Programs linked against **musl** run;
+  glibc's static programs haven't been tried and are too big for a file here (see the 1 MiB limit below).
+- **Programs come from the kernel image.** There is no disk driver yet, and files (including what programs
+  write) live in memory until the machine restarts.
+- **Random numbers are weak.** `getrandom` mixes the CPU's cycle counter into a small generator. It's fine for
+  hash seeds; don't make keys with it.
+- **AVX only where the CPU has it.** Each task has its own floating point and vector registers, saved and put
+  back as tasks take turns (SSE always; AVX too on a CPU that has it). AVX-512 isn't switched on. A program
+  built for a newer CPU than the one it runs on is stopped with "invalid opcode".
+- **16 tasks at most**, sharing one CPU. There are no threads, and nothing runs in the background: a shell
+  waits for everything it started (no `&` yet).
+- **`sh` is small**: no quotes, no variables, no `&&`, no wildcards, no scripts, no history. Ctrl+C ends it along
+  with whatever it was running, because programs can't catch signals yet.
+- **No signals.** `kill` and Ctrl+C simply end a task; a program can't catch them. No job control, no sessions.
+- **`fork` copies all of a task's memory** straight away (about 300 KiB for a small program). Copy-on-write
+  comes later.
+- **No environment variables** are passed to programs yet, and there is no `/dev`, `/proc`, `poll` or `select`.
+- **Static programs only.** No shared libraries (no dynamic loader yet). Programs linked against **musl** run;
+  glibc's static programs haven't been tried and are too big for a file here (see the 1 MiB limit below).
 - **Programs come from the kernel image.** There is no disk driver yet, and files (including what programs
   write) live in memory until the machine restarts.
 - **Random numbers are weak.** `getrandom` mixes the CPU's cycle counter into a small generator. It's fine for

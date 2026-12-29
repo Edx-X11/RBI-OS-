@@ -64,6 +64,9 @@ What it does today:
   and `/bin/crash`, which breaks the rules and is stopped while the kernel carries on.
 - **Tasks**: up to 16 programs at once. The timer shares the CPU between them; `fork`, `execve`, `wait4`, pipes
   and `dup2` let programs start each other and pass data along. `/bin/tasks` tries all of it.
+- **A C library**: ordinary C programs linked against musl run unchanged (`printf`, `malloc`, `fopen`, `fork`),
+  at fixed addresses or as static position-independent programs. Each task keeps its own floating point
+  registers (SSE, and AVX where the CPU has it).
 - **Userland**: `sh`, a shell that is itself a program in Ring 3, with `hello | wc`, `> FILE` and `< FILE`; and
   `ls`, `cat`, `wc` and `echo`.
 - **Shell**: `run FILE`, `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo` (with `>` and `>>`), `ls`, `cd`, `pwd`, `cat`,

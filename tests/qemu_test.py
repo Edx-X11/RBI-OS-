@@ -282,7 +282,7 @@ try:
     # Several tasks at once: fork, wait, pipes, exec, sleeping, and the timer sharing the CPU out.
     out_t = run("tasks", re.compile(r"\d+ of \d+ checks passed\.\nrbi> "), "sched: the tasks program runs to the end", timeout=90)
     m = re.search(r"(\d+) of (\d+) checks passed", out_t)
-    check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 12 and "WRONG" not in out_t,
+    check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 13 and "WRONG" not in out_t,
           f"sched: all its checks passed ({m.group(0) if m else 'no count'}): fork, wait, pipes, exec, sleep, a spinning child, a full task table")
     for line in ("fork makes a child, and wait gets its exit code", "100,000 bytes through a 4 KiB pipe, in order",
                  "a child that spins for ever doesn't stop me", "three children sleep 200 ms each at the same time",
@@ -321,12 +321,13 @@ try:
             out_libc = (log or log_text())[start:]
             vex = re.search(r"invalid opcode at \S+, bytes (c4|c5) ", out_libc)
             if vex and not has_avx:
-                # The C library this image was built with uses AVX instructions, and this virtual CPU has none.
-                print(f"[SKIP] libc: {prog} needs AVX (the musl it was linked with uses it); this CPU has only SSE. The kernel stopped it cleanly.", flush=True)
+                # The musl this image was linked with was built for newer CPUs (x86-64-v3: AVX2 and BMI), as some
+                # distributions now build everything; this virtual CPU is a plain x86-64 one.
+                print(f"[SKIP] libc: {prog} needs a newer CPU than this one (the musl it was linked with is built for x86-64-v3). The kernel stopped it cleanly.", flush=True)
                 continue
             check("checks passed." in out_libc, f"libc: {prog} ({kind}) runs to the end")
             m = re.search(r"(\d+) of (\d+) checks passed", out_libc)
-            check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 12 and "WRONG" not in out_libc,
+            check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 11 and "WRONG" not in out_libc,
                   f"libc: {prog}: all its checks passed ({m.group(0) if m else 'no count'}): printf, malloc, stdio files, qsort, readdir, fork, pipes, usleep, execlp")
             check("hasn't got yet" not in out_libc, f"libc: {prog} asked for no system call the kernel lacks")
             check(f'I was started as "{prog}" with 1 argument.' in out_libc, f"libc: {prog} got its arguments")

@@ -18,6 +18,10 @@
 - **Tasks (0.4):** up to 16 programs at once, the timer sharing the CPU between them (round robin), `fork`,
   `execve`, `wait4`, `kill`, pipes and `dup2`, sleeping, and a terminal that hands programs whole typed lines.
   Ctrl+C from the keyboard or a serial terminal stops everything running. `[PASS] sched`
+- **A C library:** programs linked against musl run unchanged, at fixed addresses or position-independent
+  (static PIE): `printf`, `malloc`, `stdio` files, `opendir`, `fork`, pipes. `[PASS] libc`
+- **Floating point per task:** SSE state is saved and restored as tasks take turns, and AVX too where the CPU has
+  it. One QEMU run boots with AVX and one without, so both ways are tested.
 - **Userland:** a shell that is a program (`sh`, with pipes and redirection) and `ls`, `cat`, `wc`, `echo`, all in
   Ring 3. `[PASS] userland`
 - **Shell:** the `rbi>` shell and its eighteen commands, with `ls`, `cd`, `cat`, `mkdir`, `rm`, `echo TEXT > FILE`
@@ -33,10 +37,9 @@ from Linux come ideas and its documented interfaces, never its code.
 Each step boots in QEMU and proves itself with a `[PASS]` check on the serial port before the next starts.
 
 1. ~~Programs outside the kernel~~ **done in 0.3.** `[PASS] usermode`
-2. ~~System calls that match Linux's numbers~~ **the first forty are in (0.3)**: enough for static programs that
-   make system calls directly. `[PASS] linux_hello`. Still to come here: what a C library asks for at start-up
-   (so a program linked against musl or glibc runs), position-independent programs, and `mprotect` that is
-   enforced.
+2. ~~System calls that match Linux's numbers~~ **about sixty are in**, enough for static programs linked against
+   the musl C library. `[PASS] linux_hello`, `[PASS] libc`. Still to come here: a dynamic loader (shared
+   libraries), `poll`/`select`, sockets, the real date and time.
 3. ~~Tasks~~ **done in 0.4.** `[PASS] sched`. Still to come here: signals a program can catch, copy-on-write
    `fork`, threads, and running things in the background from the shell (`&`, `|`).
 4. **Programs from the boot disk.** Limine loads a ustar archive and the kernel unpacks it into `/`, in place of
