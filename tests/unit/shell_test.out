@@ -14,12 +14,12 @@ Commands:
   mkdir PATH   make a folder
   touch FILE   make an empty file
   rm PATH      remove a file or an empty folder
-  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, chello, crash)
+  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, chello, tasks)
   layout uk|us switch the keyboard layout (now UK)
   clear        clear the screen
   reboot       restart the machine
 rbi> about
-RBI Kernel 0.3: a kernel written in RBIScript, booted by Limine on UEFI and BIOS. Part of RBI OS.
+RBI Kernel 0.4: a kernel written in RBIScript, booted by Limine on UEFI and BIOS. Part of RBI OS.
 Made by Maddie/Matta (E_DX) for RBIndustries. BSD 2-Clause licence, like FreeBSD.
 rbi> mem
 Physical memory: 0 MiB free of 1 MiB
@@ -114,7 +114,7 @@ Commands:
   mkdir PATH   make a folder
   touch FILE   make an empty file
   rm PATH      remove a file or an empty folder
-  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, chello, crash)
+  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, chello, tasks)
   layout uk|us switch the keyboard layout (now UK)
   clear        clear the screen
   reboot       restart the machine

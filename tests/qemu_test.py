@@ -274,6 +274,18 @@ try:
     press("ctrl-c")
     check(wait_for("chello was stopped by Ctrl+C.", start, 20) is not None, "Ctrl+C stops a program that never ends")
     run("run /etc/motd", "it isn't a program", "run refuses a file that isn't a program")
+
+    # Several tasks at once: fork, wait, pipes, exec, sleeping, and the timer sharing the CPU out.
+    out_t = run("tasks", re.compile(r"\d+ of \d+ checks passed\.\nrbi> "), "sched: the tasks program runs to the end", timeout=90)
+    m = re.search(r"(\d+) of (\d+) checks passed", out_t)
+    check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 12 and "WRONG" not in out_t,
+          f"sched: all its checks passed ({m.group(0) if m else 'no count'}): fork, wait, pipes, exec, sleep, a spinning child, a full task table")
+    for line in ("fork makes a child, and wait gets its exit code", "100,000 bytes through a 4 KiB pipe, in order",
+                 "a child that spins for ever doesn't stop me", "three children sleep 200 ms each at the same time",
+                 "a child becomes /bin/hello (exec) and I read what it printed through a pipe"):
+        check("  ok    " + line in out_t, "sched: " + line)
+    check("KERNEL PANIC" not in log_text(), "sched: the kernel is fine")
+    run("echo after tasks", "\nafter tasks\n", "the shell carries on after tasks")
     before = run("mem", re.compile(r"Pages \(4 KiB\): +(\d+) free"), "mem")
     for _ in range(3):
         run("run /bin/hello", "in its own address space.\nrbi> ", "run PATH runs a program by its path")
@@ -323,6 +335,17 @@ try:
     start = len(log_text())
     com1.sendall(b"hello\r")
     check(wait_for("Hello from Ring 3!", start, 20) is not None, "programs run from the serial port too")
+    start = len(log_text())
+    com1.sendall(b"chello spin\r")
+    check(wait_for("Press Ctrl+C to stop me.", start, 20) is not None, "a program that never ends, started from the serial port")
+    time.sleep(0.3)
+    com1.sendall(b"\x03")
+    check(wait_for("chello was stopped by Ctrl+C.", start, 20) is not None, "Ctrl+C from a serial terminal stops it")
+    start = len(log_text())
+    com1.sendall(b"chello ask\r")
+    check(wait_for("What's your name? ", start, 20) is not None, "a program asks for input over the serial port")
+    com1.sendall(b"Maddie\r")
+    check(wait_for("Hello, Maddie! Nice to meet you.", start, 20) is not None, "and reads the line typed there")
     start = len(log_text())
     com1.sendall(b"about\r")
     check(wait_for("Part of RBI OS", start, 20) is not None, "about, over the serial port")

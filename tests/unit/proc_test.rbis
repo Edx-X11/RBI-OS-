@@ -83,7 +83,11 @@ fn main() {
     print("nothing was loaded for any of those: free pages", pmm_free_pages() == start)
 
     // --- a real load ---
-    let sp = proc_load(image, size, "/bin/hello", "one two  three")
+    args_from_line("/bin/hello", "one two  three")
+    let pid = task_spawn(image, size, 0)
+    task_fetch(task_by_pid(pid))
+    let sp = task_frame(sched.current).rsp
+    print("first task: pid", pid, "starts at the program's entry:", task_frame(sched.current).rip == elf.entry, "in Ring 3:", task_frame(sched.current).cs & 3)
     print("loaded:", sp != 0, "stack pointer a multiple of 16:", sp % 16 == 0, "inside the stack:", sp < USER_STACK_TOP and sp > USER_STACK_TOP - 4096)
     print("argc", word(sp), "then", word(sp + 8) != 0, word(sp + 16) != 0, word(sp + 24) != 0, word(sp + 32) != 0, "then the end:", word(sp + 40), word(sp + 48))
     vm_copy_string(proc.space, buf, word(sp + 8), 64)
@@ -152,8 +156,9 @@ fn main() {
     print("getrandom:", call(318, U, 16, 0), "is this a terminal:", call(16, 1, 0x5401, U), "is a file:", call(16, 7, 0x5401, U), "writev of nothing:", call(20, 1, U, 0))
     print("a call that isn't here:", call(9999, 0, 0, 0), "calls made:", proc.calls, "unknown:", proc.unknown)
 
-    proc_unload()
-    print("unloaded: pages", vm.pages, "tables", vm.tables)
+    task_store()
+    task_end(sched.current, PROC_EXITED, 0)
+    print("ended: pages", vm.pages, "tables", vm.tables, "tasks alive", sched.live)
 
     // --- running out of memory while loading ---
     var hog = 0
@@ -162,7 +167,8 @@ fn main() {
         hog += 1
     }
     let before = pmm_free_pages()
-    print("with 40 pages left, loading fails cleanly:", proc_load(image, size, "hello", ""), elf_error_text(elf.err), "and gives every page back:", pmm_free_pages() == before)
-    print("can't run programs in a unit test:", proc_run(image, size, "hello", ""), elf_error_text(elf.err))
+    args_from_line("hello", "")
+    print("with 40 pages left, loading fails cleanly:", task_spawn(image, size, 0), elf_error_text(elf.err), "and gives every page back:", pmm_free_pages() == before)
+    print("can't run programs in a unit test:", proc_run(image, size), elf_error_text(elf.err))
     return 0
 }

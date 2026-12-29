@@ -120,7 +120,7 @@ fn cmd_help() {
     print("  mkdir PATH   make a folder")
     print("  touch FILE   make an empty file")
     print("  rm PATH      remove a file or an empty folder")
-    print("  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, chello, crash)")
+    print("  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, chello, tasks)")
     print("  layout uk|us switch the keyboard layout (now {layout_name()})")
     print("  clear        clear the screen")
     print("  reboot       restart the machine")
@@ -315,7 +315,8 @@ fn run_file(node, name: string, args: string) {
         fs_complain("run", name)
         return 0
     }
-    let how = proc_run(n.data as *u8, n.size, name, args)
+    args_from_line(name, args)
+    let how = proc_run(n.data as *u8, n.size)
     if how == 0 {
         set_fg(ROSE_RED)
         puts("Can't run {name}: ")
@@ -325,9 +326,9 @@ fn run_file(node, name: string, args: string) {
         set_fg(ROSE_RED)
         puts("{name} was stopped: ")
         set_fg(ROSE_TEXT)
-        puts(proc.fault == 14 ? "it touched memory it hasn't got, at address " : "{exception_name(proc.fault)}, at its instruction ")
-        put_hex(proc.fault == 14 ? proc.fault_at : proc.fault_rip)
-        if proc.fault != 14 {
+        puts(ended.fault == 14 ? "it touched memory it hasn't got, at address " : "{exception_name(ended.fault)}, at its instruction ")
+        put_hex(ended.fault == 14 ? ended.fault_at : ended.fault_rip)
+        if ended.fault != 14 {
             puts(" (bytes")
             for i in 0..<8 {
                 let b = (fault_code as *mut u8)[i]
@@ -341,9 +342,9 @@ fn run_file(node, name: string, args: string) {
     } else if how == PROC_STOPPED {
         print("^C")
         print("{name} was stopped by Ctrl+C.")
-    } else if proc.exit_code != 0 {
+    } else if ended.exit_code != 0 {
         set_fg(ROSE_MUTED)
-        print("[{name} ended with exit code {proc.exit_code}]")
+        print("[{name} ended with exit code {ended.exit_code}]")
         set_fg(ROSE_TEXT)
     }
     return 0

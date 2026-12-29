@@ -1,0 +1,223 @@
+// Runs on Linux: several tasks at once, on a made-up machine of 2048 pages. fork, pipes, wait, exec, sleeping,
+// the terminal and the scheduler's choices, all through the real system call dispatcher; the test plays the part
+// of the timer and of Ring 3 by saying which task is on the CPU.
+import "../../kernel/os.rbis"
+
+let bitmap = reserve(256)
+let arena_raw = reserve(2049 * 4096)
+let frame_raw = reserve(256)
+let buf = reserve(256)
+let block = reserve(8192)
+
+const U = 0x500000
+const TYPED: list<u8> = [104, 105, 8, 8, 111, 107, 10]     // h i <back> <back> o k <enter>
+
+fn frame() { return frame_raw as *mut InterruptFrame }
+
+// Puts the task with this pid on the CPU, as the scheduler would.
+fn become(pid) {
+    task_store()
+    task_fetch(task_by_pid(pid))
+    memcpy(frame_raw, task_frame(sched.current) as *mut u8, FRAME_SIZE)
+    return 0
+}
+
+// The running task makes a system call. Returns what it got back in rax.
+fn call(number, a, b, c) {
+    let f = frame()
+    f.rax = number
+    f.rdi = a
+    f.rsi = b
+    f.rdx = c
+    f.rip = 0x401002          // just past a syscall instruction at 0x401000
+    syscall_dispatch(f)
+    return f.rax
+}
+
+fn state(pid) {
+    let i = task_by_pid(pid)
+    return "gone" if i < 0
+    return match task_slot(i).state {
+        TASK_READY => "ready",
+        TASK_BLOCKED => "waiting",
+        TASK_ZOMBIE => "ended",
+        _ => "free"
+    }
+}
+
+fn put(virt, text: string) { return vm_copy_out(proc.space, virt, text, str_len(text) + 1, false) }
+
+fn word32(virt, i) {
+    vm_copy_in(proc.space, buf, virt + i * 4, 4)
+    return *(buf as *mut u32)
+}
+
+fn text_at(virt, n) {
+    vm_copy_in(proc.space, buf, virt, n)
+    (buf as *mut u8)[n] = 0
+    return buf as *mut u8
+}
+
+fn program(name: string) {
+    for i in 0..<PROGRAM_NAMES.len {
+        return i if PROGRAM_NAMES[i] == name
+    }
+    return -1
+}
+
+@entry
+fn main() {
+    let arena = ((arena_raw as u64) + 4095) & ~4095
+    pmm_setup(2048, bitmap)
+    pmm_free_range(4096, 2047 * 4096)
+    pmm.hhdm = arena
+    fs_init()
+    programs_install()
+    let start_pages = pmm_free_pages()
+    let start_blocks = heap.blocks
+    let start_heap_pages = heap.pages
+    let hello = program("hello")
+
+    args_from_line("hello", "")
+    let first = task_spawn(program_bytes(hello), PROGRAM_SIZES[hello], 0)
+    sched.root_pid = first
+    become(first)
+    vm_give_page(proc.space, U, PTE_WRITE)
+    print("task", first, "is", state(first), "; alive:", sched.live)
+
+    // --- fork ---
+    put(U + 512, "mine")
+    print("pipe:", call(22, U, 0, 0), "ends", word32(U, 0), word32(U, 1))
+    let child = call(57, 0, 0, 0)
+    print("fork: the parent gets", child, "; the child's saved rax is", task_frame(task_by_pid(child)).rax, "; alive:", sched.live)
+    print("the child has its own pages:", task_slot(task_by_pid(child)).space != proc.space, "holding the same bytes:", vm_copy_in(task_slot(task_by_pid(child)).space, buf, U + 512, 5), buf as *mut u8)
+    put(U + 512, "PARENT")
+    become(child)
+    print("after the parent writes, the child still has: {text_at(U + 512, 4)}", "; getpid", call(39, 0, 0, 0), "getppid", call(110, 0, 0, 0))
+
+    // --- a pipe between them ---
+    let got = call(0, 3, U + 64, 16)
+    print("child reads the empty pipe:", state(child), "; its syscall will run again:", frame().rip == 0x401000, frame().rax == 0)
+    become(first)
+    put(U + 32, "ping")
+    print("parent writes:", call(1, 4, U + 32, 4), "; child is now", state(child))
+    become(child)
+    print("child reads again:", call(0, 3, U + 64, 16), text_at(U + 64, 4))
+    print("child closes its write end:", call(3, 4, 0, 0), "and exits with 7")
+    call(60, 7, 0, 0)
+    print("child is", state(child), "; alive:", sched.live)
+    become(first)
+    print("wait:", call(61, -1, U + 128, 0), "status", word32(U + 128, 0), "exit code", word32(U + 128, 0) >> 8, "; child is", state(child))
+    print("wait with no children:", call(61, -1, U + 128, 0))
+    print("read end still open, nothing to read, the writer is me: I would wait for ever:", call(0, 3, U + 64, 4) == 0, state(first))
+    task_slot(task_by_pid(first)).state = TASK_READY
+    become(first)
+    print("close the read end:", call(3, 3, 0, 0), "then write:", call(1, 4, U + 32, 4), "(EPIPE)", "; close:", call(3, 4, 0, 0), call(3, 4, 0, 0))
+    print("pipes are freed with their last end: heap blocks back to", heap.blocks == start_blocks)
+
+    // --- a full pipe ---
+    call(22, U, 0, 0)
+    for i in 0..<8192 { (block as *mut u8)[i] = i % 251 }
+    vm_give_page(proc.space, U + 4096, PTE_WRITE)
+    vm_give_page(proc.space, U + 8192, PTE_WRITE)
+    vm_copy_out(proc.space, U + 4096, block, 8192, false)
+    puts("write 5000 bytes to a 4096-byte pipe: {call(1, 4, U + 4096, 5000)} fit")
+    call(1, 4, U + 4096, 904)
+    print("; writing the rest: the task is", state(first))
+    task_slot(task_by_pid(first)).state = TASK_READY
+    become(first)
+    print("read 100:", call(0, 3, U + 64, 100), "first bytes", word32(U + 64, 0) & 0xFF, (word32(U + 64, 0) >> 8) & 0xFF, "; now there's room for 100 of the 904:", call(1, 4, U + 4096, 904))
+    print("read 96 more:", call(0, 3, U + 64, 96), "; dup2 the write end onto 9:", call(33, 4, 9, 0), "close 4:", call(3, 4, 0, 0), "write through 9:", call(1, 9, U + 32, 4), "; dup of a closed one:", call(32, 4, 0, 0))
+    call(3, 9, 0, 0)
+    print("writer gone, 4004 bytes still inside: read them all:", call(0, 3, U + 4096, 8192), "then end of input:", call(0, 3, U + 64, 4))
+    call(3, 3, 0, 0)
+
+    // --- exec ---
+    let second = call(57, 0, 0, 0)
+    become(second)
+    put(U, "/bin/chello")
+    put(U + 20, "chello")
+    put(U + 30, "two words")
+    let argv = block as *mut u64
+    argv[0] = U + 20
+    argv[1] = U + 30
+    argv[2] = 0
+    vm_copy_out(proc.space, U + 100, block, 24, false)
+    let old_space = proc.space
+    call(59, U, U + 100, 0)
+    let chello = program("chello")
+    if chello >= 0 {
+        print("exec: same pid", proc.pid == second, "new memory:", proc.space != old_space, "starts at the new program:", frame().rip == elf.entry, "registers cleared:", frame().rax == 0 and frame().rdi == 0)
+        vm_copy_in(proc.space, buf, frame().rsp, 8)
+        let argc = *(buf as *mut u64)
+        vm_copy_in(proc.space, buf, frame().rsp + 16, 8)
+        vm_copy_string(proc.space, block, *(buf as *mut u64), 64)
+        print("  argc", argc, "and an argument with a space in it arrives whole: {block as *mut u8}")
+    } else {
+        print("exec: (chello needs gcc; left out here)")
+    }
+    vm_give_page(proc.space, U, PTE_WRITE)          // its memory is new: the old page at U went with the old program
+    put(U, "/etc/motd")
+    puts("exec of a text file: {call(59, U, 0, 0)} (ENOEXEC)")
+    put(U, "/bin/none")
+    print("; of a missing one:", call(59, U, 0, 0), "; still the same task:", proc.pid == second)
+
+    // --- sleeping, and whose turn it is ---
+    let t = block as *mut u64
+    t[0] = 0
+    t[1] = 50000000
+    vm_copy_out(proc.space, U + 200, block, 16, false)
+    ticks = 1000
+    print("sleep 50 ms:", call(35, U + 200, 0, 0), state(second), "until tick", task_slot(task_by_pid(second)).wake_at)
+    ticks = 1004
+    sched_wake_sleepers()
+    puts("at tick 1004: {state(second)}")
+    ticks = 1006
+    sched_wake_sleepers()
+    print("; at tick 1006: {state(second)}")
+    become(first)
+    let third = call(57, 0, 0, 0)
+    sched.last = task_by_pid(first)
+    let a = sched_pick()
+    sched.last = a
+    let b = sched_pick()
+    sched.last = b
+    let c = sched_pick()
+    sched.last = c
+    print("turns go round:", task_slot(a).pid, task_slot(b).pid, task_slot(c).pid, task_slot(sched_pick()).pid)
+    become(third)
+    print("yield:", call(24, 0, 0, 0), state(third))
+    become(third)
+    print("kill", second, ":", call(62, second, 9, 0), state(second), "; kill 99:", call(62, 99, 9, 0))
+    become(first)
+    print("the parent sees how it ended:", call(61, second, U + 128, 0), "signal", word32(U + 128, 0) & 0x7F)
+
+    // --- the task table fills ---
+    var made = 0
+    while call(57, 0, 0, 0) > 0 { made += 1 }
+    print("forks until the table is full:", made, "then", call(57, 0, 0, 0), "(EAGAIN); alive:", sched.live)
+
+    // --- the terminal ---
+    print("read the keyboard with nothing typed:", call(0, 0, U + 64, 32) == 0, state(first))
+    task_slot(task_by_pid(first)).state = TASK_READY
+    become(first)
+    for key in TYPED { tty_feed(key) }
+    print("typed h i <back> <back> o k <enter>; read:", call(0, 0, U + 64, 32), text_at(U + 64, 2))
+    tty_feed(4)
+    print("Ctrl+D on an empty line:", call(0, 0, U + 64, 32), "(end of input)", "; write to the keyboard:", call(1, 0, U + 32, 1))
+
+    // --- a task that breaks the rules, and Ctrl+C ---
+    become(third)
+    let f = frame()
+    f.vector = 14
+    f.rip = 0x401234
+    proc_fault(f)
+    print("task", third, "is", state(third), "(its parent, the first task, can ask how)")
+    become(first)
+    print("  wait:", call(61, third, U + 128, 0), "signal", word32(U + 128, 0) & 0x7F, "(SIGSEGV)")
+    sched_stop_all()
+    print("Ctrl+C: alive", sched.live, "; the first task was stopped:", ended.how == PROC_STOPPED, "; program pages", vm.pages, "tables", vm.tables)
+    print("every page back (counting the heap's own):", pmm_free_pages() + heap.pages == start_pages + start_heap_pages, "; every heap block back:", heap.blocks == start_blocks)
+    print("tasks started:", sched.started)
+    return 0
+}

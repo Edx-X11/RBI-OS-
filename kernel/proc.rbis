@@ -5,7 +5,8 @@
 // something it may not (reads memory it hasn't got, runs a kernel-only instruction), the CPU hands control back
 // to the kernel, which stops the program and carries on.
 //
-// One program runs at a time for now, and the shell waits for it. Tasks and a scheduler come next.
+// This file is the machinery: getting into Ring 3 and out again, and laying out a new program's memory.
+// task.rbis runs several programs at once on top of it.
 
 const USER_STACK_TOP = 0x00007FFFFFE00000
 const USER_STACK_PAGES = 64                 // 256 KiB
@@ -25,41 +26,19 @@ const MSR_KERNEL_GS_BASE = 0xC0000102
 
 const PROC_EXITED = 1       // it called exit
 const PROC_FAULTED = 2      // the CPU stopped it
-const PROC_STOPPED = 3      // Ctrl+C
+const PROC_STOPPED = 3      // Ctrl+C, or another program's kill
 
-struct Proc {
-    space: u64,         // its page tables (0 when no program is running)
-    exit_code: u64,
-    fault: u64,         // the CPU exception that stopped it
-    fault_at: u64,      // the address it touched, for a page fault
-    fault_rip: u64,     // where its code was
-    heap_start: u64,
-    heap_end: u64,      // brk: the end of the heap
-    mmap_next: u64,
-    calls: u64,         // system calls it made
-    unknown: u64,       // ...that this kernel hasn't got yet
-    line_len: u64,      // typed input waiting to be read
-    line_pos: u64,
-    runs: u64           // programs run since boot
-}
-
-struct OpenFile {
-    node: u64,          // the file (0 for a free slot)
-    offset: u64,
-    flags: u64
-}
-
-var proc = Proc { space: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0, heap_start: 0, heap_end: 0, mmap_next: 0, calls: 0, unknown: 0, line_len: 0, line_pos: 0, runs: 0 }
 var user_saved_rsp = 0          // the kernel's stack where it stepped into the program, to come back to
 var user_ready = false
 var random_state = 0x2545F4914F6CDD1D
 
 let percpu = reserve(16)                // [0] the stack for system calls, [8] the program's stack while it's saved
 let syscall_stack = reserve(32768)
-let open_files = reserve(24 * 16)       // OpenFile.size * MAX_FILES; descriptors 3 and up
 let stack_image = reserve(4096)         // the top page of a new program's stack, built here and copied in
 let stack_argv = reserve(128)
-let line_in = reserve(256)
+let arg_block = reserve(2048)           // a new program's arguments, one after another, each ended by a 0
+var arg_count = 0
+var arg_bytes = 0
 let fault_code = reserve(16)            // the bytes of the instruction a program was stopped at
 
 // --- stepping in and out of Ring 3 -----------------------------------------------------------------------------
@@ -85,19 +64,21 @@ fn syscall_entry() {
     asm!("add rsp, 16; iretq")
 }
 
-// Saves the kernel's place (its callee-saved registers and stack pointer, at *save), then drops to Ring 3 at
-// `entry` with the stack `stack` and every other register zero. It "returns" when user_leave is called.
+// Saves the kernel's place (its callee-saved registers and stack pointer, at *save), then drops to Ring 3 with
+// every register taken from `frame`: the same frame an interrupt or a system call saves, so this both starts a
+// new program and picks one up where it was stopped. It "returns" when user_leave is called. Interrupts must be
+// off: the stack pointer walks through the frame itself.
 @naked
-fn user_enter(entry, stack, save) {
+fn user_resume(frame, save) {
     asm!("push rbx; push rbp; push r12; push r13; push r14; push r15")
-    asm!("mov qword ptr [rdx], rsp")
-    asm!("push 0x3b; push rsi; push 0x202; push 0x43; push rdi")  // ss, rsp, flags (interrupts on), cs, rip
-    asm!("xor rax, rax; xor rbx, rbx; xor rcx, rcx; xor rdx, rdx; xor rsi, rsi; xor rdi, rdi; xor rbp, rbp")
-    asm!("xor r8, r8; xor r9, r9; xor r10, r10; xor r11, r11; xor r12, r12; xor r13, r13; xor r14, r14; xor r15, r15")
-    asm!("iretq")
+    asm!("mov qword ptr [rsi], rsp")
+    asm!("mov rsp, rdi")
+    asm!("pop r15; pop r14; pop r13; pop r12; pop r11; pop r10; pop r9")
+    asm!("pop r8; pop rbp; pop rdi; pop rsi; pop rdx; pop rcx; pop rbx; pop rax")
+    asm!("add rsp, 16; iretq")
 }
 
-// Goes back to where user_enter was called, making it return `value`. Whatever kernel stack this is called on (a
+// Goes back to where user_resume was called, making it return `value`. Whatever kernel stack this is called on (a
 // system call's or an interrupt's) is simply left behind; both start from their tops next time.
 @naked
 fn user_leave(saved, value) {
@@ -144,10 +125,52 @@ fn user_init() {
 
 // --- a new program's memory --------------------------------------------------------------------------------------
 
+struct Loaded {
+    space: u64,     // the new address space
+    sp: u64,        // its first stack pointer
+    entry: u64,
+    heap: u64       // where its heap starts
+}
+
+var loaded = Loaded { space: 0, sp: 0, entry: 0, heap: 0 }
+
+fn args_clear() {
+    arg_count = 0
+    arg_bytes = 0
+    return 0
+}
+
+// Adds one argument; false when there are too many or they are too long.
+fn args_add(text: *u8, len) {
+    return false if arg_count >= USER_ARGS_MAX or arg_bytes + len + 1 > 2048
+    let block = arg_block as *mut u8
+    memcpy(block + arg_bytes, text, len)
+    block[arg_bytes + len] = 0
+    arg_bytes += len + 1
+    arg_count += 1
+    return true
+}
+
+// The arguments for a command typed at the shell: the program's name, then the rest split at spaces.
+fn args_from_line(name: string, rest: string) {
+    args_clear()
+    args_add(name, str_len(name))
+    var i = 0
+    while rest[i] != 0 {
+        while rest[i] == 32 { i += 1 }
+        break if rest[i] == 0
+        var end = i
+        while rest[end] != 0 and rest[end] != 32 { end += 1 }
+        args_add(rest + i, end - i)
+        i = end
+    }
+    return arg_count
+}
+
 // Builds what a program finds on its stack when it starts, as the System V ABI lays it out: how many arguments,
-// pointers to them, an empty environment, and a few facts from the kernel (the auxiliary vector). Returns the
-// stack pointer, or 0 when memory is full or the arguments are too long.
-fn proc_build_stack(space, name: string, args: string) {
+// pointers to them, an empty environment, and a few facts from the kernel (the auxiliary vector). The arguments
+// come from arg_block. Returns the stack pointer, or 0 when memory is full.
+fn proc_build_stack(space) {
     for i in 0..<USER_STACK_PAGES {
         return 0 unless vm_give_page(space, USER_STACK_TOP - (i + 1) * PAGE_SIZE, PTE_WRITE | vm.nx)
     }
@@ -161,30 +184,15 @@ fn proc_build_stack(space, name: string, args: string) {
         let r = random_next()
         for b in 0..<8 { random[i * 8 + b] = (r >> (b * 8)) & 0xFF }
     }
-    var argc = 0
-    let name_len = str_len(name)
-    let args_len = str_len(args)
-    return 0 if name_len + args_len > 2048
-    off -= name_len + 1
-    memcpy(image + off, name, name_len + 1)
-    argv[argc] = base + off
-    argc += 1
-    off -= args_len + 1
-    memcpy(image + off, args, args_len + 1)
-    var in_word = false
-    for i in 0..<args_len {
-        let at = image + off + i
-        if *at == 32 {
-            *at = 0
-            in_word = false
-        } else if !in_word {
-            in_word = true
-            if argc < USER_ARGS_MAX {
-                argv[argc] = base + off + i
-                argc += 1
-            }
-        }
+    off -= arg_bytes
+    memcpy(image + off, arg_block, arg_bytes)
+    var at = 0
+    for i in 0..<arg_count {
+        argv[i] = base + off + at
+        while image[off + at] != 0 { at += 1 }
+        at += 1
     }
+    let argc = arg_count
     off = off & ~15
     let has_phdr = elf.phdr != 0
     let words = 1 + argc + 1 + 1 + 2 * (has_phdr ? 12 : 11)
@@ -223,90 +231,28 @@ fn proc_build_stack(space, name: string, args: string) {
     return base + off
 }
 
-fn file_slot(fd) {
-    return 0 if fd < 3 or fd >= 3 + MAX_FILES
-    return (open_files as u64) + (fd - 3) * OpenFile.size
-}
-
-// Loads a program into a fresh address space and gets its stack ready. Returns the stack pointer, with proc.space
-// and elf.entry set; or 0, with elf.err saying why (the space is freed).
-fn proc_load(image: *u8, size, name: string, args: string) {
+// Loads a program into a fresh address space and gets its stack ready, with the arguments in arg_block. True
+// with `loaded` filled in; or false, with elf.err saying why (nothing is kept).
+fn proc_image(image: *u8, size) {
     let space = vm_space_new()
     if space == 0 {
         elf.err = ELF_ENOMEM
-        return 0
+        return false
     }
     var sp = 0
     if elf_load(space, image, size) {
-        sp = proc_build_stack(space, name, args)
+        sp = proc_build_stack(space)
         if sp == 0 { elf.err = ELF_ENOMEM }
     }
     if sp == 0 {
         vm_space_free(space)
-        return 0
+        return false
     }
-    proc.space = space
-    proc.exit_code = 0
-    proc.fault = 0
-    proc.fault_at = 0
-    proc.fault_rip = 0
-    proc.heap_start = (elf.high + 4095) & ~4095
-    proc.heap_end = proc.heap_start
-    proc.mmap_next = USER_MMAP_BASE
-    proc.calls = 0
-    proc.unknown = 0
-    proc.line_len = 0
-    proc.line_pos = 0
-    memset(open_files, 0, OpenFile.size * MAX_FILES)
-    return sp
-}
-
-// Frees a program's memory once it has stopped.
-fn proc_unload() {
-    vm_space_free(proc.space)
-    proc.space = 0
-    return 0
-}
-
-// Runs a program from memory and waits for it. Returns PROC_EXITED, PROC_FAULTED or PROC_STOPPED (see proc for
-// the details), or 0 when it couldn't be started (elf.err says why).
-fn proc_run(image: *u8, size, name: string, args: string) {
-    if !user_ready {
-        elf.err = ELF_EOFF
-        return 0
-    }
-    let sp = proc_load(image, size, name, args)
-    return 0 if sp == 0
-    let entry = elf.entry
-    kbd_break = false
-    wrmsr(MSR_FS_BASE, 0)
-    cli()
-    write_cr3(proc.space)
-    let how = user_enter(entry, sp, addr(user_saved_rsp))
-    write_cr3(vm.kernel_tables)
-    sti()
-    wrmsr(MSR_FS_BASE, 0)
-    proc_unload()
-    proc.runs += 1
-    return how
-}
-
-// A CPU exception while a program was running: the program stops, the kernel doesn't.
-fn proc_fault(frame: *InterruptFrame) {
-    proc.fault = frame.vector
-    proc.fault_rip = frame.rip
-    proc.fault_at = frame.vector == 14 ? read_cr2() : 0
-    memset(fault_code, 0, 16)
-    vm_copy_in(proc.space, fault_code, frame.rip, 8)
-    user_leave(user_saved_rsp, PROC_FAULTED)
-    return 0
-}
-
-// Ctrl+C while a program was running.
-fn proc_stop() {
-    kbd_break = false
-    user_leave(user_saved_rsp, PROC_STOPPED)
-    return 0
+    loaded.space = space
+    loaded.sp = sp
+    loaded.entry = elf.entry
+    loaded.heap = (elf.high + 4095) & ~4095
+    return true
 }
 
 // --- programs on board -----------------------------------------------------------------------------------------

@@ -186,6 +186,43 @@ fn vm_copy_string(space, dst: *mut u8, virt, max) {
     return -1
 }
 
+// Copies one level of tables and everything below it, pages included. The new table's physical address, or 0
+// when memory ran out (what was copied so far is freed again).
+fn vm_clone_level(from_phys, level) {
+    let made = vm_zero_page()
+    return 0 if made == 0
+    vm.tables += 1
+    let from = vm_table(from_phys)
+    let to = vm_table(made)
+    let last = level == 3 ? 256 : 512
+    for i in 0..<last {
+        let e = from[i]
+        continue if (e & PTE_PRESENT) == 0
+        var copy = 0
+        if level == 0 {
+            copy = pmm_alloc_page()
+            if copy != 0 {
+                memcpy(vm_page(copy), vm_page(e), PAGE_SIZE)
+                vm.pages += 1
+            }
+        } else {
+            copy = vm_clone_level(e & PTE_ADDRESS, level - 1)
+        }
+        if copy == 0 {
+            vm_free_level(made, level)
+            return 0
+        }
+        to[i] = copy | (e & ~PTE_ADDRESS)       // the same permissions
+    }
+    if level == 3 {
+        for i in 256..<512 { to[i] = from[i] }  // the kernel's half is shared, not copied
+    }
+    return made
+}
+
+// A second address space holding a copy of everything in the first (for fork). 0 when memory is full.
+fn vm_space_clone(space) { return vm_clone_level(space, 3) }
+
 // Frees one level of tables and everything below it.
 fn vm_free_level(table_phys, level) {
     let table = vm_table(table_phys)

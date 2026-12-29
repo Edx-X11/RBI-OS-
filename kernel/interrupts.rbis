@@ -17,7 +17,7 @@ fn on_interrupt(frame: *InterruptFrame) {
         let irq = v - IRQ_BASE
         pic_eoi(irq) unless pic_spurious(irq)
     }
-    proc_stop() if from_program and kbd_break  // Ctrl+C while a program was running
+    task_park(frame, TASK_READY) if from_program and v == IRQ_BASE     // the timer: the next task's turn
     return 0
 }
 
