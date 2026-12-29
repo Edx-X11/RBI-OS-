@@ -26,7 +26,8 @@ for src in sorted(glob.glob(os.path.join(root, "user", "*.rbis")) + glob.glob(os
             continue
         r = subprocess.run([gcc, "-static", "-nostdlib", "-ffreestanding", "-fno-pie", "-no-pie", "-O2",
                             "-march=x86-64", "-mtune=generic",      # plain x86-64 (SSE2); the kernel has no AVX yet
-                            "-fno-stack-protector", "-Wl,--build-id=none", "-o", exe, src], capture_output=True, text=True)
+                            "-fno-stack-protector", "-Wl,--build-id=none", "-I", os.path.join(root, "user"),
+                            "-o", exe, src], capture_output=True, text=True)
     if r.returncode != 0 or not os.path.exists(exe):
         sys.exit(f"embed-programs: {src} didn't build:\n{r.stdout}{r.stderr}")
     programs.append((name, open(exe, "rb").read()))

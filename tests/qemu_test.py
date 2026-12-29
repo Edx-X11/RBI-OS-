@@ -126,7 +126,8 @@ hmp("info version")  # reads the banner and first prompt
 
 KEYS = {" ": "spc", "\n": "ret", "-": "minus", "=": "equal", ".": "dot", ",": "comma", "/": "slash",
         ";": "semicolon", "'": "apostrophe", "[": "bracket_left", "]": "bracket_right", "\\": "backslash",
-        "`": "grave_accent", "\b": "backspace"}
+        "`": "grave_accent", "\b": "backspace",
+        "|": "shift-less", ">": "shift-dot", "<": "shift-comma"}       # UK layout: | is shift + the key by left shift
 
 
 def press(key):
@@ -286,6 +287,25 @@ try:
         check("  ok    " + line in out_t, "sched: " + line)
     check("KERNEL PANIC" not in log_text(), "sched: the kernel is fine")
     run("echo after tasks", "\nafter tasks\n", "the shell carries on after tasks")
+
+    # A shell and tools that are programs themselves: sh, ls, cat, wc, echo, all in Ring 3.
+    run("sh", "rbi$ ", "userland: sh starts, a shell running in Ring 3")
+    run("echo one two | wc", "\n1 2 8\nrbi$ ", "userland: echo one two | wc, two programs joined by a pipe")
+    run("hello | wc", re.compile(r"\n2 \d+ \d+\nrbi\$ "), "userland: hello | wc counts hello's two lines")
+    out_ls = run("ls /bin", re.compile(r"cat\n(.|\n)*sh\n(.|\n)*wc\nrbi\$ "), "userland: ls lists /bin")
+    check(all(name + "\n" in out_ls for name in ("cat", "chello", "crash", "echo", "hello", "ls", "sh", "tasks", "wc")),
+          "userland: every program is in /bin")
+    run("echo saved by sh > /tmp/s.txt", "rbi$ ", "userland: > sends output to a file")
+    run("cat /tmp/s.txt", "\nsaved by sh\nrbi$ ", "userland: cat shows it")
+    run("echo more >> /tmp/s.txt", "rbi$ ", "userland: >> adds to the end")
+    run("cat < /tmp/s.txt | cat | wc", "\n2 4 17\nrbi$ ", "userland: < reads from a file, through two pipes")
+    run("cd /tmp", "rbi$ ", "userland: cd")
+    run("pwd", "\n/tmp\nrbi$ ", "userland: pwd")
+    run("ls", re.compile(r"from-c\.txt\ns\.txt\nrbi\$ "), "userland: ls of the folder the shell is in")
+    run("nosuch", "sh: nosuch: there's no program with that name.", "userland: an unknown program is named")
+    run("crash", "rbi$ ", "userland: a program that crashes doesn't take the shell with it")
+    run("echo a |", "a | needs a program on each side", "userland: a broken line is explained")
+    run("exit 0", "\nrbi> ", "userland: exit goes back to the kernel's shell, which is still in /")
     before = run("mem", re.compile(r"Pages \(4 KiB\): +(\d+) free"), "mem")
     for _ in range(3):
         run("run /bin/hello", "in its own address space.\nrbi> ", "run PATH runs a program by its path")

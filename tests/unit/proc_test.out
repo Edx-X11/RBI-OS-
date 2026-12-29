@@ -29,6 +29,8 @@ fstat: 0 size 17 mode 33188 of the screen: 0 8592
 open a missing file: -2 create under a missing folder: -2 a path at address 0: -14
 open a folder to write: -21 to read: 3 chdir: 0 getcwd: 5
 mkdir: 0 again: -17 rmdir: 0 openat here: -2 is /tmp/made gone: true
+list /bin: true names, the first is cat; then the end: 0 ; of a file: -20
+remove a file that is open: -16 (EBUSY); one that isn't: 0; the folder a task is in: -16
 files open at once: 12 then: -24
 heap starts just past the program: true grow: 10000 usable: true page after: 0
 shrink: 100 the freed page: 0 a silly request: 100
@@ -38,7 +40,7 @@ mmap of 1 TiB: -22 uname: 0
   RBI on x86_64 getpid 1 set fs: 0 to a kernel address: -1
 getrandom: 16 is this a terminal: 0 is a file: -25 writev of nothing: 0
 a call that isn't here: [kernel] this program asked for system call 9999, which the RBI Kernel hasn't got yet.
--38 calls made: 63 unknown: 1
+-38 calls made: 75 unknown: 1
 ended: pages 0 tables 0 tasks alive 0
 with 40 pages left, loading fails cleanly: 0 there isn't enough memory and gives every page back: true
 can't run programs in a unit test: 0 programs can't be started here

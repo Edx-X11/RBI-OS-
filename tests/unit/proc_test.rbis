@@ -138,6 +138,28 @@ fn main() {
     print("open a folder to write:", call(2, U, O_WRONLY, 0), "to read:", call(2, U, 0, 0), "chdir:", call(80, U, 0, 0), "getcwd:", call(79, U + 300, 64, 0))
     put(U, "made")
     print("mkdir:", call(83, U, 0, 0), "again:", call(83, U, 0, 0), "rmdir:", call(84, U, 0, 0), "openat here:", call(257, -100, U, 0), "is /tmp/made gone:", fs_resolve("/tmp/made") == 0)
+    put(U, "/bin")
+    let dir = call(2, U, O_DIRECTORY, 0)
+    let bytes = call(217, dir, U + 1024, 2048)
+    var names = 0
+    var at = 0
+    while at < bytes {
+        names += 1
+        vm_copy_in(proc.space, buf, U + 1024 + at + 16, 2)
+        at += *(buf as *mut u16)
+    }
+    vm_copy_string(proc.space, buf, U + 1024 + 19, 32)
+    print("list /bin:", names == PROGRAM_NAMES.len, "names, the first is {buf as *mut u8}; then the end:", call(217, dir, U + 1024, 2048), "; of a file:", call(217, 1, U + 1024, 2048))
+    call(3, dir, 0, 0)
+    put(U, "/tmp/notes.txt")
+    let held = call(2, U, 0, 0)
+    puts("remove a file that is open: {call(87, U, 0, 0)} (EBUSY)")
+    call(3, held, 0, 0)
+    put(U, "/tmp/spare.txt")
+    call(3, call(2, U, O_CREAT | O_WRONLY, 0), 0, 0)
+    puts("; one that isn't: {call(87, U, 0, 0)}")
+    put(U, "/tmp")
+    print("; the folder a task is in:", call(84, U, 0, 0))
     var opened = 0
     put(U, "/tmp/notes.txt")
     while call(2, U, 0, 0) > 0 { opened += 1 }

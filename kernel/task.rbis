@@ -42,7 +42,8 @@ struct Proc {
     heap_end: u64,      // brk: the end of the heap
     mmap_next: u64,
     calls: u64,         // system calls it made
-    unknown: u64        // ...that this kernel hasn't got yet
+    unknown: u64,       // ...that this kernel hasn't got yet
+    cwd: u64            // the folder it is in
 }
 
 struct OpenFile {
@@ -88,14 +89,15 @@ struct Tty {
 
 // `proc` is the task that is running: its slot's contents, copied in when it goes on the CPU and back when it
 // comes off, so the system calls can just say proc.heap_end.
-var proc = Proc { pid: 0, parent: 0, state: 0, wake_at: 0, fs_base: 0, space: 0, how: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0, heap_start: 0, heap_end: 0, mmap_next: 0, calls: 0, unknown: 0 }
+var proc = Proc { pid: 0, parent: 0, state: 0, wake_at: 0, fs_base: 0, space: 0, how: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0, heap_start: 0, heap_end: 0, mmap_next: 0, calls: 0, unknown: 0, cwd: 0 }
 var sched = Sched { current: 16, last: 0, next_pid: 1, live: 0, root_pid: 0, switches: 0, started: 0 }
 var ended = Ended { how: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0 }
 var tty = Tty { edit_len: 0, ready_len: 0, ready_pos: 0, eof: 0 }
 
-let task_table = reserve(128 * 16)              // Proc.size * MAX_TASKS
+let task_table = reserve(136 * 16)              // Proc.size * MAX_TASKS
 let task_frames = reserve(176 * 16)             // FRAME_SIZE * MAX_TASKS
 let task_files = reserve(32 * 16 * 16)          // OpenFile.size * MAX_FILES * MAX_TASKS
+var shell_cwd = 0                               // the shell's folder while tasks run (0: no tasks running)
 let tty_edit = reserve(256)
 let tty_ready = reserve(1024)
 
@@ -116,6 +118,7 @@ fn file_slot(fd) {
 // Copies the running task's state back to its slot.
 fn task_store() {
     return 0 if sched.current >= MAX_TASKS
+    proc.cwd = fs.cwd
     memcpy(task_slot(sched.current) as *mut u8, addr(proc) as *mut u8, Proc.size)
     return 0
 }
@@ -124,6 +127,7 @@ fn task_store() {
 fn task_fetch(i) {
     memcpy(addr(proc) as *mut u8, task_slot(i) as *mut u8, Proc.size)
     sched.current = i
+    fs.cwd = proc.cwd != 0 ? proc.cwd : fs.root       // each task is in a folder of its own
     return 0
 }
 
@@ -171,6 +175,32 @@ fn sched_pick() {
         return i if task_slot(i).state == TASK_READY
     }
     return -1
+}
+
+// True if any task has this file open, or is in this folder (or one inside it). Removing it then would leave
+// them holding memory that has been freed, so it's refused.
+fn task_uses_node(node) {
+    let mine = fs.cwd
+    var used = false
+    for i in 0..<MAX_TASKS {
+        let t = task_slot(i)
+        continue if t.state != TASK_READY and t.state != TASK_BLOCKED
+        for fd in 0..<MAX_FILES {
+            let f = task_file(i, fd)
+            if f.kind == FILE_NODE and f.node == node { used = true }
+        }
+        let where = i == sched.current ? mine : t.cwd
+        if where != 0 {
+            fs.cwd = where
+            if fs_holds_cwd(node) { used = true }
+        }
+    }
+    if shell_cwd != 0 {
+        fs.cwd = shell_cwd
+        if fs_holds_cwd(node) { used = true }
+    }
+    fs.cwd = mine
+    return used
 }
 
 // --- pipes -------------------------------------------------------------------------------------------------------
@@ -315,6 +345,7 @@ fn task_spawn(image: *u8, size, parent) {
     t.heap_start = loaded.heap
     t.heap_end = loaded.heap
     t.mmap_next = USER_MMAP_BASE
+    t.cwd = fs.cwd                      // it starts where whoever started it is
     let f = task_frame(i)
     memset(f as *mut u8, 0, FRAME_SIZE)
     f.rip = loaded.entry
@@ -447,6 +478,7 @@ fn tty_poll() {
 // timer interrupts it or it waits or ends. With every task waiting, the CPU sleeps until the next interrupt.
 fn sched_run() {
     tty_reset()
+    shell_cwd = fs.cwd                  // the shell's own folder, put back when the tasks are done
     loop {
         tty_poll()
         sched_wake_sleepers()
@@ -468,6 +500,8 @@ fn sched_run() {
         sti()
     }
     sched.current = MAX_TASKS
+    fs.cwd = shell_cwd
+    shell_cwd = 0
     wrmsr(MSR_FS_BASE, 0)
     sti()
     for i in 0..<MAX_TASKS { task_slot(i).state = TASK_FREE }     // zombies nobody asked about

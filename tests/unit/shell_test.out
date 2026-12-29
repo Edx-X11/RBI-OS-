@@ -14,7 +14,7 @@ Commands:
   mkdir PATH   make a folder
   touch FILE   make an empty file
   rm PATH      remove a file or an empty folder
-  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, chello, tasks)
+  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, tasks, or sh: a shell with pipes)
   layout uk|us switch the keyboard layout (now UK)
   clear        clear the screen
   reboot       restart the machine
@@ -114,7 +114,7 @@ Commands:
   mkdir PATH   make a folder
   touch FILE   make an empty file
   rm PATH      remove a file or an empty folder
-  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, chello, tasks)
+  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, tasks, or sh: a shell with pipes)
   layout uk|us switch the keyboard layout (now UK)
   clear        clear the screen
   reboot       restart the machine

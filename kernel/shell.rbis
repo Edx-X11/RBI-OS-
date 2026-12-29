@@ -120,7 +120,7 @@ fn cmd_help() {
     print("  mkdir PATH   make a folder")
     print("  touch FILE   make an empty file")
     print("  rm PATH      remove a file or an empty folder")
-    print("  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, chello, tasks)")
+    print("  run FILE [ARGS]   run a program; one in /bin runs by its name alone (try hello, tasks, or sh: a shell with pipes)")
     print("  layout uk|us switch the keyboard layout (now {layout_name()})")
     print("  clear        clear the screen")
     print("  reboot       restart the machine")

@@ -86,7 +86,14 @@ fn call_read_terminal(buf, count) {
     }
     if n > count { n = count }
     return 0 if n == 0
-    return 0 - EFAULT unless vm_copy_out(proc.space, buf, (tty_ready as *mut u8) + tty.ready_pos, n, false)
+    let ready = (tty_ready as *mut u8) + tty.ready_pos
+    for i in 0..<n {                            // one line at a time, as terminals give them
+        if ready[i] == 10 {
+            n = i + 1
+            break
+        }
+    }
+    return 0 - EFAULT unless vm_copy_out(proc.space, buf, ready, n, false)
     tty.ready_pos += n
     return n
 }
@@ -343,6 +350,44 @@ fn call_stat(user_path, user_stat) {
     return call_stat_out(node, false, user_stat)
 }
 
+// getdents64: the names in a folder, as Linux lays them out (inode, offset, record length, kind, name).
+fn call_getdents(fd, buf, count) {
+    let at = file_slot(fd)
+    return 0 - EBADF if at == 0
+    let f = at as *mut OpenFile
+    return 0 - ENOTDIR if f.kind != FILE_NODE
+    return 0 - ENOTDIR if (f.node as *mut FsNode).kind != FS_DIR
+    var child = (f.node as *mut FsNode).child
+    var index = 0
+    while child != 0 and index < f.offset {             // skip the ones already handed over
+        child = (child as *mut FsNode).next
+        index += 1
+    }
+    var done = 0
+    let rec = call_small as *mut u8
+    while child != 0 {
+        let n = child as *mut FsNode
+        let name_len = str_len(n.name as *u8)
+        let size = (19 + name_len + 1 + 7) & ~7
+        break if done + size > count
+        memset(call_small, 0, size)
+        let words = call_small as *mut u64
+        words[0] = child                                // d_ino: a number that's the file's own
+        words[1] = index + 1                            // d_off
+        rec[16] = size & 0xFF                           // d_reclen (16 bits)
+        rec[17] = size >> 8
+        rec[18] = n.kind == FS_DIR ? 4 : 8              // d_type: DT_DIR or DT_REG
+        memcpy(rec + 19, n.name as *u8, name_len)
+        return (done > 0 ? done : 0 - EFAULT) unless vm_copy_out(proc.space, buf + done, call_small, size, false)
+        done += size
+        index += 1
+        child = n.next
+    }
+    f.offset = index
+    return 0 - EINVAL if done == 0 and child != 0       // the buffer is too small for even one name
+    return done
+}
+
 fn call_getcwd(buf, size) {
     let n = fs_path(fs.cwd, call_path, 256)
     let len = str_len(call_path) + 1
@@ -354,6 +399,14 @@ fn call_getcwd(buf, size) {
 fn call_path_call(number, user_path) {
     let bad = call_get_path(user_path)
     return bad if bad < 0
+    if number == 84 or number == 87 {
+        let node = fs_resolve(call_path)
+        return fs_errno() if node == 0
+        let is_dir = (node as *mut FsNode).kind == FS_DIR
+        return 0 - ENOTDIR if number == 84 and !is_dir
+        return 0 - EISDIR if number == 87 and is_dir
+        return 0 - EBUSY if task_uses_node(node)        // open somewhere, or a task is in it
+    }
     let ok = match number {
         80 => fs_chdir(call_path),
         83 => fs_create(call_path, FS_DIR) != 0,
@@ -681,6 +734,7 @@ fn syscall_dispatch(frame: *InterruptFrame) {
         131 => 0,                               // sigaltstack
         158 => call_arch_prctl(a, b),
         186 => proc.pid,                        // gettid: one thread per task
+        217 => call_getdents(a, b, c),
         218 => proc.pid,                        // set_tid_address
         228 => call_clock_gettime(b),
         231 => call_exit(a),                    // exit_group
