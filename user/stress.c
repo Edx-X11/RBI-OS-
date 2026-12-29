@@ -26,10 +26,9 @@ static int child_signal(void (*fn)(void)) {
     return status & 0x7f;
 }
 
-static volatile long depth;
-#pragma GCC diagnostic ignored "-Winfinite-recursion"
-static long recurse(long n) { char pad[4096]; pad[0] = (char)n; depth = n; return recurse(n + 1) + pad[0]; }
-static void overflow_stack(void) { recurse(0); }
+/* Pushes for ever, so the stack pointer walks down off the end of the stack. (Written with the push instruction
+   itself: a compiler is free to turn endless recursion in C into a loop that uses no stack at all.) */
+static void overflow_stack(void) { for (;;) __asm__ volatile("push %rax"); }
 static void kernel_instruction(void) { __asm__ volatile("hlt"); }
 static void read_kernel(void) { volatile char c = *(volatile char *)0xffffffff80001000UL; (void)c; }
 static void jump_to_kernel(void) { ((void (*)(void))0xffffffff80001000UL)(); }
