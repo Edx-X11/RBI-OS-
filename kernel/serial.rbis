@@ -1,5 +1,5 @@
 // kernel/serial.rbis: keys from a terminal on the serial port (COM1), so RB-Term or any other
-// terminal can use the shell as well as the PS/2 keyboard. (MIT)
+// terminal can use the shell as well as the PS/2 keyboard. (BSD-2-Clause)
 
 const SERIAL_PORT = 0x3F8
 

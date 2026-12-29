@@ -2,7 +2,7 @@
 
 [![Build and boot](https://github.com/Edx-X11/RBI-OS-/actions/workflows/ci.yml/badge.svg)](https://github.com/Edx-X11/RBI-OS-/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Edx-X11/RBI-OS-?label=release&color=f472b6)](https://github.com/Edx-X11/RBI-OS-/releases/latest)
-[![MIT](https://img.shields.io/badge/licence-MIT-c084fc)](LICENSE)
+[![Kernel: BSD-2-Clause](https://img.shields.io/badge/kernel-BSD--2--Clause-c084fc)](kernel/LICENSE) [![The rest: MIT](https://img.shields.io/badge/the%20rest-MIT-c084fc)](LICENSE)
 
 **[os.etworks.xyz](https://os.etworks.xyz/)** · [Wiki](https://github.com/Edx-X11/RBI-OS-/wiki) · [Releases](https://github.com/Edx-X11/RBI-OS-/releases) · written in [RBIScript](https://script.etworks.xyz/)
 
@@ -126,18 +126,17 @@ booting it on BIOS and UEFI.
 
 ### What's next
 
-Each step boots in QEMU and proves itself with a `[PASS]` check before the next one starts:
-
-1. Our own GDT and TSS, 4-level paging, and an ELF loader running a small Ring 3 program that prints through
-   `syscall` (`[PASS] usermode`)
-2. Growable lists and strings for kernel code, from `rbis build`, on the kernel heap (the heap itself is done)
-3. A scheduler with `futex` (`[PASS] sched_futex`), and files loaded into the filesystem from a ustar or
-   `.rbicrate` module (the in-memory filesystem itself is done)
-4. PCI, then NVMe reading sector 0 (`[PASS] nvme_read`), then the BSD driver shim
-5. The long road from the RBI OS desktop spec: AF_UNIX sockets and memfd, DRM/KMS (VirtIO-GPU first), and 32-bit
-   compatibility
+The kernel is being built into its own ecosystem, a step at a time, each proven in QEMU before the next:
+programs outside the kernel (Ring 3, paging, `syscall`), system calls that match Linux's numbers so static Linux
+programs run unchanged, a scheduler with `fork` and `exec`, programs loaded from the boot disk, then a desktop of
+its own (mouse, windows, taskbar, Start menu), and disks, USB and networking. The full list, in order, is in the
+[Roadmap](https://github.com/Edx-X11/RBI-OS-/wiki/Roadmap).
 
 ### Licence
 
-[MIT](LICENSE). Everything here is written for RBI OS. Hardware specifications, OSDev documentation and other
-kernels' source (Linux, the BSDs) are read to understand how hardware behaves; GPL code is never copied in.
+The **RBI Kernel** (`kernel/`) is [BSD 2-Clause](kernel/LICENSE), the licence FreeBSD uses. Everything else here
+(the distribution's build scripts, the Software Hub, the tests and the site) is [MIT](LICENSE).
+
+The kernel takes the best of FreeBSD and Linux in the way its licence allows: code from FreeBSD and other
+BSD- or MIT-licensed projects may be ported, with its copyright notice kept; from Linux, which is GPL, only ideas,
+designs and its documented interfaces (the system call numbers, file formats) are used, never its code.

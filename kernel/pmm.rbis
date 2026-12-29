@@ -1,4 +1,4 @@
-// kernel/pmm.rbis: the physical memory manager. One bit per 4 KiB page: 1 is in use, 0 is free. (MIT)
+// kernel/pmm.rbis: the physical memory manager. One bit per 4 KiB page: 1 is in use, 0 is free. (BSD-2-Clause)
 
 const PAGE_SIZE = 4096
 const MEMMAP_USABLE = 0

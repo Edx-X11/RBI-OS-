@@ -1,4 +1,4 @@
-// kernel/interrupts.rbis: where every interrupt and CPU exception lands. (MIT)
+// kernel/interrupts.rbis: where every interrupt and CPU exception lands. (BSD-2-Clause)
 
 @interrupt
 fn on_interrupt(frame: *InterruptFrame) {

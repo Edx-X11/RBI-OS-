@@ -68,7 +68,9 @@ pointers: `let regs = (base + hhdm_offset()) as *mut u32`.
 ## Good habits
 
 - **Read, then write your own.** The OSDev wiki, hardware datasheets, and the Linux and BSD sources explain how
-  hardware behaves. The RBI Kernel is MIT, so its code is written fresh: GPL code is never copied in.
+  hardware behaves. The RBI Kernel is BSD 2-Clause: code from FreeBSD or another BSD- or MIT-licensed project may
+  be ported if its copyright notice comes with it (say where it came from at the top of the file); GPL code,
+  Linux's included, is never copied in.
 - **Wait with a limit.** A loop that waits for hardware should give up after a while, like `serial_putc` does, so a
   missing device can't hang the kernel.
 - **Say what happened.** Print an `[ ok ]` or `[warn]` line in `kmain` for each part that starts.

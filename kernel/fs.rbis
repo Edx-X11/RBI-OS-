@@ -1,4 +1,4 @@
-// kernel/fs.rbis: the kernel's first filesystem: folders and files kept in memory, in a tree under "/". (MIT)
+// kernel/fs.rbis: the kernel's first filesystem: folders and files kept in memory, in a tree under "/". (BSD-2-Clause)
 //
 // Every folder and file is a node from kmalloc; a folder links to its first child, and children link to each
 // other in name order. A file's bytes are one block that grows as it is written. Paths work as on Linux and

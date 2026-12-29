@@ -1,4 +1,4 @@
-// kernel/pic.rbis: the two 8259 interrupt controllers, moved out of the CPU's way. (MIT)
+// kernel/pic.rbis: the two 8259 interrupt controllers, moved out of the CPU's way. (BSD-2-Clause)
 // From power-on they send IRQ 0-7 as vectors 8-15, which are CPU exceptions in 64-bit mode, so they're moved to 32-47.
 
 const PIC1_CMD = 0x20

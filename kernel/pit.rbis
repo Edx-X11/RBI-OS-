@@ -1,4 +1,4 @@
-// kernel/pit.rbis: the timer chip, ticking 100 times a second on IRQ 0. (MIT)
+// kernel/pit.rbis: the timer chip, ticking 100 times a second on IRQ 0. (BSD-2-Clause)
 
 const PIT_HZ = 1193182    // the chip's own clock
 const TICKS_PER_SECOND = 100

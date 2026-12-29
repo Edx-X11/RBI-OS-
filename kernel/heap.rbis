@@ -1,5 +1,5 @@
 // kernel/heap.rbis: kmalloc and kfree, the kernel's own memory for things of any size, on top of the page
-// allocator. (MIT)
+// allocator. (BSD-2-Clause)
 //
 // Small blocks (up to 1 KiB) come from pages cut into slots of one size each: 16, 32, 64 ... 1024 bytes. Every
 // page starts with a header that says which size it holds, so kfree needs only the address. Anything bigger gets

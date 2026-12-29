@@ -24,8 +24,9 @@ No. It has no user programs, files or drivers beyond the keyboard, timer and scr
 programs is on the long road in the [[Roadmap]].
 
 **Does it use Linux's code?**
-No. The RBI Kernel is MIT licensed and written fresh. Linux, the BSDs and the OSDev wiki are read to understand
-hardware, but GPL code is never copied in.
+No. The RBI Kernel is BSD 2-Clause, the licence FreeBSD uses. Code from FreeBSD and other BSD- or MIT-licensed
+projects may be ported in with its copyright notice kept. Linux is GPL, so its code is never copied in: only its
+ideas, designs and documented interfaces (system call numbers, file formats) are used.
 
 **The screen stays black, or the keyboard does nothing.**
 The kernel needs a 32-bit framebuffer: QEMU, VirtualBox and most PCs give one. Without it, everything still goes to

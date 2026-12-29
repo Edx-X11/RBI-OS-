@@ -1,4 +1,4 @@
-// kernel/console.rbis: the screen, in E_DX Rose colours, and a text console that scrolls. (MIT)
+// kernel/console.rbis: the screen, in E_DX Rose colours, and a text console that scrolls. (BSD-2-Clause)
 
 const ROSE_BG = 0x18131D
 const ROSE_CARD = 0x261E2E

@@ -225,7 +225,7 @@ def page(title: str, body: str, current: str, description: str, extra_head: str 
 {body}
 </main>
 <footer class="foot">
-  <p>RBI OS is MIT licensed · made by <a href="https://maddie.etworks.xyz/">Maddie/Matta (E_DX)</a> for RBIndustries ·
+  <p>The RBI Kernel is BSD 2-Clause, the rest of RBI OS is MIT · made by <a href="https://maddie.etworks.xyz/">Maddie/Matta (E_DX)</a> for RBIndustries ·
   written in <a href="https://script.etworks.xyz/">RBIScript</a> · part of <a href="https://etworks.xyz/">etworks.xyz</a></p>
   <p><a href="https://github.com/{REPO}">Source</a> · <a href="{RELEASES}">Releases</a> ·
   <a href="https://github.com/{REPO}/wiki">Wiki</a> · <a href="https://github.com/{REPO}/issues">Report a problem</a></p>
@@ -250,7 +250,7 @@ FEATURES = [
     ("Its own memory", "A page allocator built from Limine's memory map, and a kernel heap on top: kmalloc and kfree for any size, checked at every boot."),
     ("Tested by typing", "CI boots it on BIOS and UEFI, presses real keys in the <code>rbi&gt;</code> shell and checks "
      "every answer. The screenshot on this page comes from that run."),
-    ("MIT, written fresh", "Hardware docs and other kernels are read to learn from; GPL code is never copied in."),
+    ("BSD 2-Clause, like FreeBSD", "BSD-licensed code may be ported with its notice; from Linux, ideas and interfaces only. GPL code is never copied in."),
     ("Honest about the rest", "No disks, files or user programs yet, and so far it's tested in virtual machines. "
      "The <a href=\"roadmap.html\">roadmap</a> says what comes next."),
 ]
@@ -433,7 +433,7 @@ def source_page() -> str:
     for f in files:
         code = f.read_text(encoding="utf-8")
         first = code.split("\n", 1)[0]
-        about = re.sub(r"^// kernel/[\w.]+: ", "", first).replace(" (MIT)", "") if first.startswith("//") else ""
+        about = re.sub(r"^// kernel/[\w.]+: ", "", first).replace(" (MIT)", "").replace(" (BSD-2-Clause)", "") if first.startswith("//") else ""
         anchor = f.stem
         nav.append(f'<a href="#{anchor}">{esc(f.name)}</a>')
         lines = code.count("\n")

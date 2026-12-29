@@ -19,7 +19,7 @@ Commands:
   reboot       restart the machine
 rbi> about
 RBI Kernel 0.2: a kernel written in RBIScript, booted by Limine on UEFI and BIOS. Part of RBI OS.
-Made by Maddie/Matta (E_DX) for RBIndustries. MIT licence.
+Made by Maddie/Matta (E_DX) for RBIndustries. BSD 2-Clause licence, like FreeBSD.
 rbi> mem
 Physical memory: 0 MiB free of 1 MiB
 Pages (4 KiB):   253 free, 3 in use, 256 in all

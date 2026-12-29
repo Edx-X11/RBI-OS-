@@ -1,4 +1,4 @@
-// kernel/keymap.rbis: PS/2 scancode set 1 to characters, UK QWERTY (the default) or US. (MIT)
+// kernel/keymap.rbis: PS/2 scancode set 1 to characters, UK QWERTY (the default) or US. (BSD-2-Clause)
 
 // Keys that aren't characters get codes above 127.
 const KEY_UP = 0x80
