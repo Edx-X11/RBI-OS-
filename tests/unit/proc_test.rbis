@@ -1,0 +1,209 @@
+// Runs on Linux: loading programs and answering their system calls, on a made-up machine of 1024 pages. Everything
+// except the jump into Ring 3 itself: the program's memory is built for real and read back through its page tables.
+import "../../kernel/os.rbis"
+
+let bitmap = reserve(128)
+let arena_raw = reserve(1025 * 4096)
+let frame_raw = reserve(256)
+let buf = reserve(256)
+let copy = reserve(16384)
+
+const U = 0x500000        // a page of "the program's" memory to pass pointers into
+
+// Makes a system call the way syscall_entry would hand it over.
+fn call(number, a, b, c) {
+    let f = frame_raw as *mut InterruptFrame
+    f.rax = number
+    f.rdi = a
+    f.rsi = b
+    f.rdx = c
+    f.r10 = 0x22
+    f.r8 = -1
+    syscall_dispatch(f)
+    return f.rax
+}
+
+fn put(virt, text: string) { return vm_copy_out(proc.space, virt, text, str_len(text) + 1, false) }
+
+fn word(virt) {
+    vm_copy_in(proc.space, buf, virt, 8)
+    return *(buf as *mut u64)
+}
+
+fn program(name: string) {
+    for i in 0..<PROGRAM_NAMES.len {
+        return i if PROGRAM_NAMES[i] == name
+    }
+    return -1
+}
+
+@entry
+fn main() {
+    let arena = ((arena_raw as u64) + 4095) & ~4095
+    pmm_setup(1024, bitmap)
+    pmm_free_range(4096, 1023 * 4096)
+    pmm.hhdm = arena
+    fs_init()
+    clock.boot_unix = 1798569000        // 2026-12-29 18:30:00 UTC
+    print("every program on board went into /bin:", programs_install() == PROGRAM_NAMES.len, "and /bin/hello is a file:", fs_resolve("/bin/hello") != 0)
+
+    let start = pmm_free_pages()
+
+    // --- files that aren't programs ---
+    let hello = program("hello")
+    let image = program_bytes(hello)
+    let size = PROGRAM_SIZES[hello]
+    print("hello:", elf_error_text(elf_check(image, size)))
+    print("  starts inside its own memory:", elf.entry >= elf.low and elf.entry < elf.high, "at or above 4 MiB:", elf.low >= 0x400000)
+    print("text file:", elf_error_text(elf_check("just some words, long enough to hold a whole ELF header's worth of bytes.....", 80)))
+    print("ten bytes:", elf_error_text(elf_check(image, 10)))
+    memcpy(copy, image, size)
+    let h = copy as *mut ElfHeader
+    h.class = 1
+    print("32-bit:", elf_error_text(elf_check(copy, size)))
+    h.class = 2
+    h.machine = 0xB7
+    print("for ARM:", elf_error_text(elf_check(copy, size)))
+    h.machine = 0x3E
+    h.kind = 1
+    print("an object file:", elf_error_text(elf_check(copy, size)))
+    h.kind = 3
+    print("position-independent (static PIE):", elf_error_text(elf_check(copy, size)), "; it would go 256 MiB up:", elf.entry - elf.base >= 0x400000 and elf.base == ELF_PIE_BASE)
+    h.kind = 2
+    let seg = (copy + h.phoff) as *mut ElfSegment
+    let was = seg.vaddr
+    seg.vaddr = 0 - 0x80000000
+    print("a segment in the kernel's half:", elf_error_text(elf_check(copy, size)))
+    seg.vaddr = 0x1000
+    print("a segment at page 1:", elf_error_text(elf_check(copy, size)))
+    seg.vaddr = was
+    let filesz = seg.filesz
+    seg.filesz = 0x7FFFFFFFFFFFFFF0
+    print("a segment bigger than the file:", elf_error_text(elf_check(copy, size)))
+    seg.filesz = filesz
+    let kind = seg.kind
+    seg.kind = ELF_PT_INTERP
+    print("one that wants shared libraries:", elf_error_text(elf_check(copy, size)))
+    seg.kind = kind
+    h.phnum = 60000
+    print("a segment list past the end:", elf_error_text(elf_check(copy, size)))
+    print("nothing was loaded for any of those: free pages", pmm_free_pages() == start)
+
+    // --- a real load ---
+    args_from_line("/bin/hello", "one two  three")
+    let pid = task_spawn(image, size, 0)
+    task_fetch(task_by_pid(pid))
+    let sp = task_frame(sched.current).rsp
+    print("first task: pid", pid, "starts at the program's entry:", task_frame(sched.current).rip == elf.entry, "in Ring 3:", task_frame(sched.current).cs & 3)
+    print("loaded:", sp != 0, "stack pointer a multiple of 16:", sp % 16 == 0, "inside the stack:", sp < USER_STACK_TOP and sp > USER_STACK_TOP - 4096)
+    print("argc", word(sp), "then", word(sp + 8) != 0, word(sp + 16) != 0, word(sp + 24) != 0, word(sp + 32) != 0, "then the end:", word(sp + 40))
+    vm_copy_string(proc.space, buf, word(sp + 48), 64)
+    puts("environment: {buf as *mut u8}")
+    vm_copy_string(proc.space, buf, word(sp + 56), 64)
+    print(" {buf as *mut u8}, then the end:", word(sp + 64), "; then facts from the kernel, starting with number", word(sp + 72))
+    vm_copy_string(proc.space, buf, word(sp + 8), 64)
+    puts("argv: {buf as *mut u8}")
+    vm_copy_string(proc.space, buf, word(sp + 16), 64)
+    puts(" {buf as *mut u8}")
+    vm_copy_string(proc.space, buf, word(sp + 24), 64)
+    puts(" {buf as *mut u8}")
+    vm_copy_string(proc.space, buf, word(sp + 32), 64)
+    print(" {buf as *mut u8}")
+    vm_copy_in(proc.space, copy, elf.entry, 16)
+    var same = true
+    var code = 0
+    let eh = image as *mut ElfHeader
+    for i in 0..<eh.phnum {
+        let s = (image + eh.phoff + i * ElfSegment.size) as *mut ElfSegment
+        if s.kind == ELF_PT_LOAD and elf.entry >= s.vaddr and elf.entry < s.vaddr + s.filesz { code = (image as u64) + s.offset + (elf.entry - s.vaddr) }
+    }
+    for i in 0..<16 { same = false if (copy as *mut u8)[i] != (code as *mut u8)[i] }
+    print("its first instructions are in place:", same, "its code is read-only:", vm_reach(proc.space, elf.entry, true) == 0)
+    print("stack: writable", vm_reach(proc.space, USER_STACK_TOP - 8, true) != 0, "bottom page too", vm_reach(proc.space, USER_STACK_TOP - USER_STACK_PAGES * 4096, true) != 0, "below it nothing", vm_reach(proc.space, USER_STACK_TOP - USER_STACK_PAGES * 4096 - 8, false))
+    print("it has its program and a {USER_STACK_PAGES}-page stack:", vm.pages > USER_STACK_PAGES and vm.pages < USER_STACK_PAGES + 16, "tables:", vm.tables)
+
+    // --- system calls ---
+    vm_give_page(proc.space, U, PTE_WRITE)
+    vm_give_page(proc.space, U + 4096, PTE_WRITE)
+    put(U, "Hello through write()\n")
+    print("write to the screen:", call(1, 1, U, 22))
+    print("write from memory it hasn't got:", call(1, 1, 0x600000, 4), "from the kernel's:", call(1, 1, addr(start), 4), "to a closed file:", call(1, 9, U, 4))
+
+    put(U, "/tmp/notes.txt")
+    put(U + 100, "first line\n")
+    put(U + 200, "SECOND")
+    let fd = call(2, U, O_WRONLY | O_CREAT | O_TRUNC, 0)
+    print("open for writing:", fd, "write:", call(1, fd, U + 100, 11), call(1, fd, U + 200, 6), "seek to 0:", call(8, fd, 0, 0), "overwrite:", call(1, fd, U + 200, 3), "close:", call(3, fd, 0, 0), "again:", call(3, fd, 0, 0))
+    let rd = call(2, U, 0, 0)
+    let got = call(0, rd, U + 300, 100)
+    vm_copy_in(proc.space, buf, U + 300, 32)
+    (buf as *mut u8)[got] = 0
+    puts("read back {got} bytes: {buf as *mut u8}")
+    print("")
+    print("at the end:", call(0, rd, U + 300, 100), "write to a read-only one:", call(1, rd, U, 1), "seek from the end:", call(8, rd, -6, 2), call(0, rd, U + 300, 3))
+    print("fstat:", call(5, rd, U + 1024, 0), "size", word(U + 1024 + 48), "mode", word(U + 1024 + 24) & 0xFFFF, "of the screen:", call(5, 1, U + 1024, 0), word(U + 1024 + 24) & 0xFFFF)
+    call(3, rd, 0, 0)
+    put(U, "/nowhere/file")
+    print("open a missing file:", call(2, U, 0, 0), "create under a missing folder:", call(2, U, O_CREAT | O_WRONLY, 0), "a path at address 0:", call(2, 0, 0, 0))
+    put(U, "/tmp")
+    print("open a folder to write:", call(2, U, O_WRONLY, 0), "to read:", call(2, U, 0, 0), "chdir:", call(80, U, 0, 0), "getcwd:", call(79, U + 300, 64, 0))
+    put(U, "made")
+    print("mkdir:", call(83, U, 0, 0), "again:", call(83, U, 0, 0), "rmdir:", call(84, U, 0, 0), "openat here:", call(257, -100, U, 0), "is /tmp/made gone:", fs_resolve("/tmp/made") == 0)
+    put(U, "/bin")
+    let dir = call(2, U, O_DIRECTORY, 0)
+    let bytes = call(217, dir, U + 1024, 2048)
+    var names = 0
+    var at = 0
+    while at < bytes {
+        names += 1
+        vm_copy_in(proc.space, buf, U + 1024 + at + 16, 2)
+        at += *(buf as *mut u16)
+    }
+    vm_copy_string(proc.space, buf, U + 1024 + 19, 32)
+    print("list /bin:", names == PROGRAM_NAMES.len, "names, the first is {buf as *mut u8}; then the end:", call(217, dir, U + 1024, 2048), "; of a file:", call(217, 1, U + 1024, 2048))
+    call(3, dir, 0, 0)
+    put(U, "/tmp/notes.txt")
+    let held = call(2, U, 0, 0)
+    puts("remove a file that is open: {call(87, U, 0, 0)} (EBUSY)")
+    call(3, held, 0, 0)
+    put(U, "/tmp/spare.txt")
+    call(3, call(2, U, O_CREAT | O_WRONLY, 0), 0, 0)
+    puts("; one that isn't: {call(87, U, 0, 0)}")
+    put(U, "/tmp")
+    print("; the folder a task is in:", call(84, U, 0, 0))
+    var opened = 0
+    put(U, "/tmp/notes.txt")
+    while call(2, U, 0, 0) > 0 { opened += 1 }
+    print("files open at once:", opened, "then:", call(2, U, 0, 0))
+
+    let heap = call(12, 0, 0, 0)
+    print("heap starts just past the program:", heap == ((elf.high + 4095) & ~4095), "grow:", call(12, heap + 10000, 0, 0) - heap, "usable:", vm_reach(proc.space, heap + 9999, true) != 0, "page after:", vm_reach(proc.space, heap + 12288, true))
+    print("shrink:", call(12, heap + 100, 0, 0) - heap, "the freed page:", vm_reach(proc.space, heap + 4096, false), "a silly request:", call(12, 16, 0, 0) - heap)
+    let m = call(9, 0, 3 * 4096, 3)
+    print("mmap:", m == USER_MMAP_BASE, "writable:", vm_reach(proc.space, m + 3 * 4096 - 1, true) != 0, "next one leaves a gap:", call(9, 0, 4096, 1) - m, "read-only:", vm_reach(proc.space, m + 16384, true))
+    print("mprotect to read-only:", call(10, m, 4096, 1), vm_reach(proc.space, m, true), "the next page still writable:", vm_reach(proc.space, m + 4096, true) != 0, "; back:", call(10, m, 4096, 3), vm_reach(proc.space, m, true) != 0, "; of the kernel:", call(10, 0 - 4096 * 1024, 4096, 3))
+    print("munmap:", call(11, m, 3 * 4096, 0), "gone:", vm_reach(proc.space, m, false), "munmap of the kernel:", call(11, 0 - 4096 * 1024, 4096, 0))
+    print("mmap of 1 TiB:", call(9, 0, 0x10000000000, 3), "uname:", call(63, U, 0, 0))
+    vm_copy_in(proc.space, buf, U, 4)
+    vm_copy_in(proc.space, copy, U + 260, 8)
+    print("  {buf as *mut u8} on {copy as *mut u8}", "getpid", call(39, 0, 0, 0), "set fs:", call(158, 0x1002, U, 0), "to a kernel address:", call(158, 0x1002, 0 - 4096, 0))
+    print("clock 0 is the date:", call(228, 0, U + 1024, 0), word(U + 1024) == unix_now(), "; clock 1 counts from boot:", call(228, 1, U + 1024, 0), word(U + 1024) == ticks / TICKS_PER_SECOND, "; time():", call(201, 0, 0, 0) == unix_now())
+    print("getrandom:", call(318, U, 16, 0), "is this a terminal:", call(16, 1, 0x5401, U), "is a file:", call(16, 7, 0x5401, U), "writev of nothing:", call(20, 1, U, 0))
+    print("a call that isn't here:", call(9999, 0, 0, 0), "calls made:", proc.calls, "unknown:", proc.unknown)
+
+    task_store()
+    task_end(sched.current, PROC_EXITED, 0)
+    print("ended: pages", vm.pages, "tables", vm.tables, "tasks alive", sched.live)
+
+    // --- running out of memory while loading ---
+    var hog = 0
+    while pmm_free_pages() > 40 {
+        pmm_alloc_page()
+        hog += 1
+    }
+    let before = pmm_free_pages()
+    args_from_line("hello", "")
+    print("with 40 pages left, loading fails cleanly:", task_spawn(image, size, 0), elf_error_text(elf.err), "and gives every page back:", pmm_free_pages() == before)
+    print("can't run programs in a unit test:", proc_run(image, size), elf_error_text(elf.err))
+    return 0
+}

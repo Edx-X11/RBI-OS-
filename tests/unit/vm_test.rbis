@@ -1,0 +1,66 @@
+// Runs on Linux: page tables and address spaces on a made-up machine of 256 pages, and the segment table.
+import "../../kernel/os.rbis"
+
+let bitmap = reserve(64)
+let arena_raw = reserve(257 * 4096)
+let buf = reserve(64)
+let gdt = reserve(88)
+
+@entry
+fn main() {
+    let arena = ((arena_raw as u64) + 4095) & ~4095
+    pmm_setup(256, bitmap)
+    pmm_free_range(4096, 255 * 4096)
+    pmm.hhdm = arena
+    let start = pmm_free_pages()
+    print("free pages:", start)
+
+    print("indexes of 0x7FFFFFE00000:", vm_index(0x7FFFFFE00000, 3), vm_index(0x7FFFFFE00000, 2), vm_index(0x7FFFFFE00000, 1), vm_index(0x7FFFFFE00000, 0))
+    print("a program may have: 0x400000", vm_is_user(0x400000), "address 0", vm_is_user(0), "the kernel's half", vm_is_user(0 - 4096), "the very top of its half", vm_is_user(0x7FFFFFFFF000))
+
+    let space = vm_space_new()
+    print("a new space is one table:", vm.tables, "and maps nothing:", vm_lookup(space, 0x400000))
+    print("give a page:", vm_give_page(space, 0x400123, PTE_WRITE), "tables", vm.tables, "pages", vm.pages)
+    let e = vm_lookup(space, 0x400000)
+    print("present", e & PTE_PRESENT, "user", (e & PTE_USER) != 0, "writable", (e & PTE_WRITE) != 0)
+    print("a neighbour shares the tables:", vm_give_page(space, 0x401000, 0), "tables", vm.tables, "pages", vm.pages)
+    print("far away needs three more:", vm_give_page(space, 0x7FFFFFE00000, PTE_WRITE), "tables", vm.tables)
+    print("not the kernel's half:", vm_give_page(space, 0 - 8192, PTE_WRITE), "not page 0:", vm_give_page(space, 0, PTE_WRITE))
+
+    print("copy out across two pages:", vm_copy_out(space, 0x400FFC, "RBI Kernel", 11, false) == false, "(the second is read-only)")
+    print("forced, as the loader does:", vm_copy_out(space, 0x400FFC, "RBI Kernel", 11, true))
+    print("copy back:", vm_copy_in(space, buf, 0x400FFC, 11), buf as *mut u8)
+    print("as a string:", vm_copy_string(space, buf, 0x400FFE, 64), buf as *mut u8)
+    print("a string too long for the buffer:", vm_copy_string(space, buf, 0x400FFC, 5))
+    print("unmapped memory:", vm_copy_in(space, buf, 0x500000, 4), vm_reach(space, 0x500000, false))
+    print("write to read-only:", vm_reach(space, 0x401000, true), "read it:", vm_reach(space, 0x401000, false) != 0)
+    print("the same page again adds write:", vm_give_page(space, 0x401000, PTE_WRITE), vm_reach(space, 0x401000, true) != 0, "pages", vm.pages)
+
+    print("take a page:", vm_take_page(space, 0x400000), "again:", vm_take_page(space, 0x400000), "pages", vm.pages)
+    let second = vm_space_new()
+    vm_give_page(second, 0x400000, PTE_WRITE)
+    print("two spaces keep apart:", vm_lookup(space, 0x400000), vm_lookup(second, 0x400000) != 0)
+    vm_space_free(space)
+    vm_space_free(second)
+    print("all freed: tables", vm.tables, "pages", vm.pages, "free pages back:", pmm_free_pages() == start)
+
+    var filled = 0
+    let greedy = vm_space_new()
+    while vm_give_page(greedy, 0x400000 + filled * 4096, PTE_WRITE) { filled += 1 }
+    print("out of memory after", filled, "pages, cleanly; free", pmm_free_pages())
+    vm_space_free(greedy)
+    print("and all back:", pmm_free_pages() == start)
+
+    let g = gdt as *mut u64
+    gdt_fill(g, 0x123456789ABC)
+    puts("segments: ")
+    put_hex(g[5])
+    puts(" ")
+    put_hex(g[8])
+    puts(" tss ")
+    put_hex(g[9])
+    puts(" ")
+    put_hex(g[10])
+    print("")
+    return 0
+}

@@ -21,6 +21,7 @@ rbi>
 | `about` | what the RBI Kernel is and who made it |
 | `mem` | physical memory: how much is free, how much in all, and the page counts |
 | `uptime` | time since the kernel started, and the timer ticks behind it |
+| `date` | the date and time, from the PC's clock (taken as UTC) |
 | `cpuinfo` | the processor's maker and model, from `cpuid` |
 | `echo TEXT` | prints `TEXT` back, £ and ¬ included |
 | `echo TEXT > FILE`, `echo TEXT >> FILE` | writes `TEXT` to a file (making it if needed), or adds it to the end |
@@ -31,6 +32,7 @@ rbi>
 | `write FILE TEXT` | puts `TEXT` in a file, replacing what it held |
 | `mkdir PATH`, `touch FILE` | makes a folder, or an empty file |
 | `rm PATH` | removes a file or an empty folder (not `/`, and not the folder you are in) |
+| `run FILE [ARGS]` | runs a program. One in `/bin` runs by its name alone: `hello`, `chello`, `crash`, `tasks`, and `sh`, a second shell that runs in Ring 3 and has pipes (`hello | wc`). Ctrl+C stops it and everything it started. See [[Programs]] |
 | `layout uk`, `layout us` | switches the keyboard layout; `layout` on its own says which is on |
 | `clear` | clears the screen back to the banner |
 | `reboot` | restarts the machine through the keyboard controller |

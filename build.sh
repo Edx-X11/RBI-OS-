@@ -9,4 +9,5 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p build
+python3 tools/embed-programs.py "${RBIS:-rbis}"     # the programs in user/, for /bin
 ${RBIS:-rbis} build kernel/main.rbis -o build/rbi-kernel.elf --iso "$@"

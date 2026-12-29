@@ -14,6 +14,10 @@ linux`, so they run as ordinary programs. Each prints what it does, and `tests/r
 | `keymap_test` | scan codes to characters: both layouts, shift, caps lock, £ and ¬, the UK-only keys, arrows |
 | `pmm_test` | the page allocator on a made-up 64-page machine: freeing ranges, reserving, allocating, running out |
 | `heap_test` | the kernel heap on a made-up 64-page machine: slot sizes, alignment, zeroing, reuse, big blocks, `krealloc`, running out, and freeing twice or the wrong address |
+| `vm_test` | page tables on a made-up 256-page machine: address spaces kept apart, read-only and writable pages, copying in and out of a program's memory, running out, everything freed; and the segment table's entries |
+| `proc_test` | loading programs and answering system calls on a made-up 1024-page machine: files that aren't programs (text, 32-bit, ARM, segments in the kernel's half), the first stack and arguments, then some sixty system calls through the real dispatcher: files, `brk`, `mmap`, bad pointers, a full file table, and loading with memory nearly full |
+| `task_test` | several tasks on a made-up 2048-page machine, with the test playing the timer: `fork` and separate memory, a pipe between parent and child (waiting, waking, end of input, a full pipe, `EPIPE`), `dup2`, `wait4` and exit codes, `execve` with arguments, sleeping until a tick, whose turn is next, `kill`, a full task table, typed lines and Ctrl+D, Ctrl+C, and every page and heap block given back |
+| `rtc_test` | the clock: dates to seconds since 1970 and back (leap days, 30,000 moments there and back), the chip's BCD and binary, 12- and 24-hour formats, and nonsense refused |
 | `shell_test` | every command's output, unknown commands, extra spaces, backspace, £ in a line |
 
 ```sh
@@ -27,6 +31,13 @@ uses the kernel as a person would. It presses real PS/2 keys through QEMU's moni
 answers from the serial port. It checks:
 
 - the boot messages, and that the timer really ticks (about 100 ticks in a second and a half)
+- programs: `hello`, `chello`, `crash`, `tasks`, the Ring 3 shell `sh` with pipes and redirection, and `clib`
+  (a C program linked against musl), each checking itself and printing how many checks passed
+- `stress`, a program that tries to break the kernel (all the memory, a full file, no descriptors left, six
+  kinds of fault, 4,000 nonsense system calls), after which ordinary programs must still run
+- both kinds of CPU: the UEFI run uses the fullest CPU QEMU emulates (with AVX), the BIOS run QEMU's plain
+  default (SSE only), so both ways of keeping a task's floating point registers are booted. Where the musl the
+  image was built with needs a newer CPU than the plain one, `clib` is reported as `[SKIP]` on that run
 - the screen: a screenshot's top row is the E_DX Rose accent colour, and its background is E_DX Rose
 - every command: `help`, `about`, `mem` (it should report close to QEMU's 256 MiB), `cpuinfo`, `uptime`, `echo`,
   `layout`, `clear`, and an unknown command

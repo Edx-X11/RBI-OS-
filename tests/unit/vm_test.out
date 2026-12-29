@@ -1,0 +1,23 @@
+free pages: 255
+indexes of 0x7FFFFFE00000: 255 511 511 0
+a program may have: 0x400000 1 address 0 0 the kernel's half 0 the very top of its half 0
+a new space is one table: 1 and maps nothing: 0
+give a page: true tables 4 pages 1
+present 1 user true writable true
+a neighbour shares the tables: true tables 4 pages 2
+far away needs three more: true tables 7
+not the kernel's half: false not page 0: false
+copy out across two pages: true (the second is read-only)
+forced, as the loader does: true
+copy back: true RBI Kernel
+as a string: 8 I Kernel
+a string too long for the buffer: -1
+unmapped memory: false 0
+write to read-only: 0 read it: true
+the same page again adds write: true true pages 3
+take a page: true again: false pages 2
+two spaces keep apart: 0 true
+all freed: tables 0 pages 0 free pages back: true
+out of memory after 251 pages, cleanly; free 0
+and all back: true
+segments: 0xaf9b000000ffff 0xaffb000000ffff tss 0x560089789abc0067 0x1234

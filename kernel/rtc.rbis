@@ -1,0 +1,133 @@
+// kernel/rtc.rbis: the real date and time, from the PC's battery-backed clock (the CMOS RTC). (BSD-2-Clause)
+//
+// The clock chip keeps seconds, minutes, hours, day, month and a two-digit year, usually as decimal digits packed
+// into a byte (BCD). It is read once at boot; after that the 100 Hz timer keeps the time. The clock is taken to
+// be in UTC, as Linux and the BSDs keep it; a PC that also runs Windows usually keeps local time there instead.
+
+const CMOS_INDEX = 0x70
+const CMOS_DATA = 0x71
+
+struct Clock {
+    boot_unix: u64,     // seconds since 1970-01-01 00:00 UTC, at the moment the timer started counting
+    valid: u64          // 0 when the clock chip gave nonsense
+}
+
+struct Date {
+    year: u64,
+    month: u64,
+    day: u64,
+    hour: u64,
+    minute: u64,
+    second: u64
+}
+
+var clock = Clock { boot_unix: 0, valid: 0 }
+var date = Date { year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
+let rtc_a = reserve(8)
+let rtc_b = reserve(8)
+
+fn cmos_read(register) {
+    outb(CMOS_INDEX, register)
+    return inb(CMOS_DATA)
+}
+
+fn bcd_to_binary(v) { return (v >> 4) * 10 + (v & 15) }
+
+// Days from 1970-01-01 to a date in the Gregorian calendar (Howard Hinnant's days_from_civil, public domain).
+fn days_from_date(year, month, day) {
+    let y = month <= 2 ? year - 1 : year
+    let era = y / 400
+    let yoe = y - era * 400
+    let mp = month > 2 ? month - 3 : month + 9
+    let doy = (153 * mp + 2) / 5 + day - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097 + doe - 719468
+}
+
+fn unix_from_date(year, month, day, hour, minute, second) {
+    return days_from_date(year, month, day) * 86400 + hour * 3600 + minute * 60 + second
+}
+
+// Fills `date` from seconds since 1970 (the same algorithm, the other way round).
+fn date_from_unix(unix) {
+    let days = unix / 86400
+    let rest = unix - days * 86400
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    date.day = doy - (153 * mp + 2) / 5 + 1
+    date.month = mp < 10 ? mp + 3 : mp - 9
+    date.year = yoe + era * 400 + (date.month <= 2 ? 1 : 0)
+    date.hour = rest / 3600
+    date.minute = (rest % 3600) / 60
+    date.second = rest % 60
+    return 0
+}
+
+// Reads the six clock registers into `into`.
+fn rtc_sample(into: *mut u8) {
+    var spins = 0
+    while (cmos_read(0x0A) & 0x80) != 0 and spins < 100000 { spins += 1 }     // wait out an update in progress
+    into[0] = cmos_read(0x00)
+    into[1] = cmos_read(0x02)
+    into[2] = cmos_read(0x04)
+    into[3] = cmos_read(0x07)
+    into[4] = cmos_read(0x08)
+    into[5] = cmos_read(0x09)
+    return 0
+}
+
+// Turns six raw registers and the chip's format byte into seconds since 1970, or -1 if they make no sense.
+fn rtc_decode(raw: *mut u8, format) {
+    var second = raw[0]
+    var minute = raw[1]
+    var hour = raw[2]
+    var day = raw[3]
+    var month = raw[4]
+    var year = raw[5]
+    let pm = (hour & 0x80) != 0
+    hour = hour & 0x7F
+    if (format & 4) == 0 {                      // BCD
+        second = bcd_to_binary(second)
+        minute = bcd_to_binary(minute)
+        hour = bcd_to_binary(hour)
+        day = bcd_to_binary(day)
+        month = bcd_to_binary(month)
+        year = bcd_to_binary(year)
+    }
+    if (format & 2) == 0 {                      // a 12-hour clock: 12 am is 0, pm adds 12
+        hour = hour % 12
+        if pm { hour += 12 }
+    }
+    return -1 if month < 1 or month > 12 or day < 1 or day > 31 or hour > 23 or minute > 59 or second > 60
+    return unix_from_date(2000 + year, month, day, hour, minute, second)
+}
+
+// Reads the clock (twice, until two readings agree, so a reading across a tick isn't used) and notes when the
+// kernel started.
+fn rtc_init() {
+    let a = rtc_a as *mut u8
+    let b = rtc_b as *mut u8
+    for attempt in 0..<5 {
+        rtc_sample(a)
+        rtc_sample(b)
+        var same = true
+        for i in 0..<6 { same = false if a[i] != b[i] }
+        break if same
+    }
+    let now = rtc_decode(b, cmos_read(0x0B))
+    if now < 0 {
+        clock.valid = 0
+        clock.boot_unix = 0
+        return false
+    }
+    clock.valid = 1
+    clock.boot_unix = now - ticks / TICKS_PER_SECOND
+    return true
+}
+
+// Seconds since 1970-01-01 00:00 UTC, now.
+fn unix_now() { return clock.boot_unix + ticks / TICKS_PER_SECOND }

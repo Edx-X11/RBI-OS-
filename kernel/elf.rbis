@@ -1,0 +1,161 @@
+// kernel/elf.rbis: reads a program file (ELF64, the format Linux and the BSDs use) into an address space. (BSD-2-Clause)
+//
+// A static x86-64 program is a header, then a list of segments: "put these bytes of the file at this address, with
+// this much memory, readable/writable/runnable". Loading is doing what the list says.
+
+const ELF_OK = 0
+const ELF_ESHORT = 1        // the file ends before its own header or tables do
+const ELF_EMAGIC = 2        // not an ELF file
+const ELF_ECLASS = 3        // not 64-bit little-endian
+const ELF_EMACHINE = 4      // not for x86-64
+const ELF_ETYPE = 5         // not a program (an object file or a core dump)
+const ELF_EINTERP = 6       // wants a dynamic loader: not a static program
+const ELF_ESEGMENT = 7      // a segment points outside the file or outside a program's memory
+const ELF_ENOMEM = 8
+const ELF_EOFF = 9           // Ring 3 isn't set up (the unit tests, which run as a Linux program)
+
+const ELF_PT_LOAD = 1
+const ELF_PT_INTERP = 3
+const ELF_PT_PHDR = 6
+const ELF_PF_X = 1
+const ELF_PF_W = 2
+const ELF_PIE_BASE = 0x10000000     // where a position-independent program (static PIE) is put
+
+layout ElfHeader packed {
+    magic: u32
+    class: u8
+    data: u8
+    ident_version: u8
+    abi: u8
+    padding: u64
+    kind: u16
+    machine: u16
+    version: u32
+    entry: u64
+    phoff: u64
+    shoff: u64
+    flags: u32
+    ehsize: u16
+    phentsize: u16
+    phnum: u16
+    shentsize: u16
+    shnum: u16
+    shstrndx: u16
+}
+
+layout ElfSegment packed {
+    kind: u32
+    flags: u32
+    offset: u64
+    vaddr: u64
+    paddr: u64
+    filesz: u64
+    memsz: u64
+    align: u64
+}
+
+struct ElfInfo {
+    entry: u64,     // where the program starts
+    low: u64,       // its lowest address
+    high: u64,      // the end of its highest segment: the heap starts after this
+    phdr: u64,      // where its segment list sits in its own memory (0 if it isn't loaded)
+    phnum: u64,
+    base: u64,      // added to every address in the file: 0, or where a position-independent program was put
+    err: u64
+}
+
+var elf = ElfInfo { entry: 0, low: 0, high: 0, phdr: 0, phnum: 0, base: 0, err: 0 }
+
+fn elf_error_text(code) {
+    return match code {
+        ELF_ESHORT => "the file is cut short",
+        ELF_EMAGIC => "it isn't a program (no ELF header)",
+        ELF_ECLASS => "it isn't a 64-bit program",
+        ELF_EMACHINE => "it's for another kind of processor",
+        ELF_ETYPE => "it's an ELF file but not a program",
+        ELF_EINTERP => "it needs shared libraries; only static programs can run yet",
+        ELF_ESEGMENT => "it asks for memory a program can't have",
+        ELF_ENOMEM => "there isn't enough memory",
+        ELF_EOFF => "programs can't be started here",
+        _ => "no error"
+    }
+}
+
+// True when [offset, offset + length) lies inside something `size` bytes long. Numbers here are signed, and a file
+// can say anything, so negatives are checked too.
+fn elf_inside(offset, length, size) {
+    return offset >= 0 and length >= 0 and offset <= size and length <= size - offset
+}
+
+// Checks a file is a program this kernel can load, and fills in `elf` from its headers. Returns an ELF_ code.
+fn elf_check(image: *u8, size) {
+    elf.entry = 0
+    elf.low = 0
+    elf.high = 0
+    elf.phdr = 0
+    elf.phnum = 0
+    elf.base = 0
+    return ELF_ESHORT if size < ElfHeader.size
+    let h = image as *mut ElfHeader
+    return ELF_EMAGIC if h.magic != 0x464C457F            // 0x7F 'E' 'L' 'F'
+    return ELF_ECLASS if h.class != 2 or h.data != 1
+    return ELF_EMACHINE if h.machine != 0x3E
+    // 2 is a program at fixed addresses. 3 is position-independent: a static PIE if nothing below asks for a
+    // dynamic loader. It moves itself (its own start-up code applies its relocations), so it only needs a base.
+    return ELF_ETYPE if h.kind != 2 and h.kind != 3
+    let base = h.kind == 3 ? ELF_PIE_BASE : 0
+    return ELF_ESHORT if h.phentsize != ElfSegment.size or h.phnum == 0
+    return ELF_ESHORT unless elf_inside(h.phoff, h.phnum * ElfSegment.size, size)
+    var loads = 0
+    for i in 0..<h.phnum {
+        let s = (image + h.phoff + i * ElfSegment.size) as *mut ElfSegment
+        return ELF_EINTERP if s.kind == ELF_PT_INTERP
+        continue if s.kind != ELF_PT_LOAD
+        return ELF_ESHORT unless elf_inside(s.offset, s.filesz, size)
+        return ELF_ESEGMENT if s.memsz < s.filesz
+        return ELF_ESEGMENT unless elf_inside(s.vaddr, s.memsz, USER_TOP - base)
+        return ELF_ESEGMENT unless vm_is_user(s.vaddr + base) and elf_inside(s.vaddr + base, s.memsz, USER_TOP)
+        if loads == 0 or s.vaddr + base < elf.low { elf.low = s.vaddr + base }
+        if s.vaddr + base + s.memsz > elf.high { elf.high = s.vaddr + base + s.memsz }
+        // The segment list is in memory if a loaded segment covers that part of the file.
+        if h.phoff >= s.offset and h.phoff + h.phnum * ElfSegment.size <= s.offset + s.filesz {
+            elf.phdr = s.vaddr + base + (h.phoff - s.offset)
+        }
+        loads += 1
+    }
+    return ELF_ESEGMENT if loads == 0
+    return ELF_ESEGMENT unless h.entry >= 0 and h.entry + base >= elf.low and h.entry + base < elf.high
+    elf.entry = h.entry + base
+    elf.phnum = h.phnum
+    elf.base = base
+    return ELF_OK
+}
+
+// Loads a program into an address space: gives it its pages and copies its bytes in. False with elf.err set when
+// it can't; the caller frees the space.
+fn elf_load(space, image: *u8, size) {
+    elf.err = elf_check(image, size)
+    return false if elf.err != ELF_OK
+    let h = image as *mut ElfHeader
+    for i in 0..<h.phnum {
+        let s = (image + h.phoff + i * ElfSegment.size) as *mut ElfSegment
+        continue if s.kind != ELF_PT_LOAD or s.memsz == 0
+        var flags = 0
+        if (s.flags & ELF_PF_W) != 0 { flags = flags | PTE_WRITE }
+        if (s.flags & ELF_PF_X) == 0 { flags = flags | vm.nx }
+        let at = s.vaddr + elf.base
+        var page = at & ~4095
+        while page < at + s.memsz {
+            if !vm_give_page(space, page, flags) {
+                elf.err = ELF_ENOMEM
+                return false
+            }
+            page += PAGE_SIZE
+        }
+        if !vm_copy_out(space, at, image + s.offset, s.filesz, true) {
+            elf.err = ELF_ESEGMENT
+            return false
+        }
+    }
+    return true
+}

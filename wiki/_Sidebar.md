@@ -3,6 +3,7 @@
 **Learn**
 - [[Getting Started]]
 - [[Using the Shell]]
+- [[Programs]]
 
 **The RBI Kernel**
 - [[How It Works]]

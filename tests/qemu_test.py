@@ -24,6 +24,9 @@ cmd = ["qemu-system-x86_64", "-M", "q35", "-m", "256M", "-cdrom", iso, "-boot", 
        "-display", "none", "-no-reboot",
        "-monitor", f"unix:{monitor},server,nowait"]
 if firmware == "uefi":
+    # The UEFI run uses the fullest CPU QEMU can emulate (with AVX), the BIOS run QEMU's plain default (SSE only),
+    # so both ways the kernel keeps floating point registers are booted: xsave and fxsave.
+    cmd += ["-cpu", "max"]
     for fw in ("/usr/share/ovmf/OVMF.fd", "/usr/share/OVMF/OVMF.fd", "/usr/share/qemu/OVMF.fd"):
         if os.path.exists(fw):
             cmd += ["-bios", fw]
@@ -126,7 +129,8 @@ hmp("info version")  # reads the banner and first prompt
 
 KEYS = {" ": "spc", "\n": "ret", "-": "minus", "=": "equal", ".": "dot", ",": "comma", "/": "slash",
         ";": "semicolon", "'": "apostrophe", "[": "bracket_left", "]": "bracket_right", "\\": "backslash",
-        "`": "grave_accent", "\b": "backspace"}
+        "`": "grave_accent", "\b": "backspace",
+        "|": "shift-less", ">": "shift-dot", "<": "shift-comma"}       # UK layout: | is shift + the key by left shift
 
 
 def press(key):
@@ -244,6 +248,134 @@ try:
     run("rm /home", "that folder is in use", "the folder you are in can't be removed")
     run("cd", "rbi> ", "cd alone goes back to /")
     out_files = run("mem", re.compile(r"Files: +\d+ folders and files"), "mem counts the files")
+
+    # The real date and time, read from the (virtual) PC's clock, which QEMU sets to the host's UTC time.
+    import calendar
+    check("Clock: 20" in boot, "boot log: the PC's clock was read")
+    out_d = run("date", re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC"), "date shows the date and time")
+    m = re.search(r"(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d) UTC", out_d)
+    off = abs(calendar.timegm(tuple(int(x) for x in m.groups())) - time.time()) if m else None
+    check(off is not None and off < 120, f"date is the real time (within {off:.0f} s of this machine's clock)" if off is not None else "date is the real time")
+
+    # Programs: outside the kernel, in Ring 3, each in its own address space, asking through system calls.
+    check("Programs run in Ring 3" in boot, "boot log: Ring 3 is set up and the programs are in /bin")
+    run("ls /bin", re.compile(r"chello +\d+ bytes\s+(clib\w* +\d+ bytes\s+)*crash +\d+ bytes\s+echo +\d+ bytes\s+env +\d+ bytes\s+hello +\d+ bytes"), "/bin holds the programs")
+    out_hello = run("hello", "fib(20) = 6765 with its own stack, in its own address space.\nrbi> ",
+                    "usermode: a program runs in Ring 3, prints through a system call, and exits back to the shell")
+    check("Hello from Ring 3!" in out_hello and "KERNEL PANIC" not in log_text(), "usermode: its output is whole and the kernel is fine")
+    out_c = run("chello one two", "[chello ended with exit code 7]",
+                "linux_hello: a static Linux program built by gcc runs unchanged, and its exit code comes back")
+    check("Arguments: [chello] [one] [two]" in out_c, "linux_hello: it got its arguments")
+    m = re.search(r"(\d+) of (\d+) checks passed", out_c)
+    check(m is not None and m.group(1) == m.group(2) and "WRONG" not in out_c,
+          f"linux_hello: all its own checks passed ({m.group(0) if m else 'no count'}): data, bss, SSE, brk, mmap, files, bad pointers")
+    check(re.search(r"system RBI [\d.]+ on x86_64", out_c) is not None, "linux_hello: uname names the RBI Kernel")
+    run("cat /tmp/from-c.txt", "\nwritten by a C program\n", "the file the C program wrote is in the filesystem")
+    run("crash", "crash was stopped: it touched memory it hasn't got, at address 0x10. The kernel is fine.",
+        "a program that writes to memory it hasn't got is stopped")
+    run("echo still here", "\nstill here\n", "the shell carries on after a program crashes")
+    start = len(log_text())
+    type_text("chello ask\n")
+    check(wait_for("What's your name? ", start, 20) is not None, "a program waits for the keyboard (read)")
+    type_text("mattx\ba\n")
+    check(wait_for("Hello, matta! Nice to meet you.", start, 20) is not None, "it reads a typed line, with Backspace")
+    start = len(log_text())
+    type_text("chello spin\n")
+    check(wait_for("Press Ctrl+C to stop me.", start, 20) is not None, "a program that never ends starts")
+    time.sleep(0.5)
+    press("ctrl-c")
+    check(wait_for("chello was stopped by Ctrl+C.", start, 20) is not None, "Ctrl+C stops a program that never ends")
+    run("run /etc/motd", "it isn't a program", "run refuses a file that isn't a program")
+
+    # Several tasks at once: fork, wait, pipes, exec, sleeping, and the timer sharing the CPU out.
+    out_t = run("tasks", re.compile(r"\d+ of \d+ checks passed\.\nrbi> "), "sched: the tasks program runs to the end", timeout=90)
+    m = re.search(r"(\d+) of (\d+) checks passed", out_t)
+    check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 13 and "WRONG" not in out_t,
+          f"sched: all its checks passed ({m.group(0) if m else 'no count'}): fork, wait, pipes, exec, sleep, a spinning child, a full task table")
+    for line in ("fork makes a child, and wait gets its exit code", "100,000 bytes through a 4 KiB pipe, in order",
+                 "a child that spins for ever doesn't stop me", "three children sleep 200 ms each at the same time",
+                 "a child becomes /bin/hello (exec) and I read what it printed through a pipe"):
+        check("  ok    " + line in out_t, "sched: " + line)
+    check("KERNEL PANIC" not in log_text(), "sched: the kernel is fine")
+    run("echo after tasks", "\nafter tasks\n", "the shell carries on after tasks")
+
+    # A program that tries to break the kernel: all the memory, files, descriptors; faults of every kind; nonsense calls.
+    out_s = run("stress", re.compile(r"\d+ of \d+ checks passed\.\n(\[stress ended.*\]\n)?rbi> "), "stress: runs to the end", timeout=300)
+    if "checks passed." not in out_s:       # stuck: stop everything, so the checks after this one still mean something
+        press("ctrl-c")
+        press("ctrl-c")
+        time.sleep(1.5)
+    m = re.search(r"(\d+) of (\d+) checks passed", out_s)
+    check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 14 and "WRONG" not in out_s,
+          f"stress: the kernel held ({m.group(0) if m else 'no count'}): memory, a file and descriptors used up; six kinds of fault; every system call number with nonsense")
+    check("KERNEL PANIC" not in log_text(), "stress: no kernel panic")
+    took = re.search(r"took (\d+) MiB", out_s)
+    check(took is not None and 150 <= int(took.group(1)) <= 256, f"stress: it really took nearly all the memory ({took.group(1) if took else '?'} MiB of 256)")
+    run("hello", "in its own address space.\nrbi> ", "stress: programs still run afterwards")
+
+    # A shell and tools that are programs themselves: sh, ls, cat, wc, echo, all in Ring 3.
+    run("sh", "rbi$ ", "userland: sh starts, a shell running in Ring 3")
+    run("echo one two | wc", "\n1 2 8\nrbi$ ", "userland: echo one two | wc, two programs joined by a pipe")
+    run("hello | wc", re.compile(r"\n2 \d+ \d+\nrbi\$ "), "userland: hello | wc counts hello's two lines")
+    out_ls = run("ls /bin", re.compile(r"cat\n(.|\n)*sh\n(.|\n)*wc\nrbi\$ "), "userland: ls lists /bin")
+    check(all("\n" + name + "\n" in out_ls for name in ("cat", "chello", "crash", "echo", "env", "hello", "ls", "sh", "stress", "tasks", "wc")),
+          "userland: every program is in /bin")
+    run("echo saved by sh > /tmp/s.txt", "rbi$ ", "userland: > sends output to a file")
+    run("cat /tmp/s.txt", "\nsaved by sh\nrbi$ ", "userland: cat shows it")
+    run("echo more >> /tmp/s.txt", "rbi$ ", "userland: >> adds to the end")
+    run("cat < /tmp/s.txt | cat | wc", "\n2 4 17\nrbi$ ", "userland: < reads from a file, through two pipes")
+    out_env = run("env", "rbi$ ", "userland: env runs")
+    check("\nPATH=/bin\n" in out_env and "\nHOME=/home\n" in out_env, "userland: programs get an environment (PATH and HOME), passed on by sh")
+    run("cd /tmp", "rbi$ ", "userland: cd")
+    run("pwd", "\n/tmp\nrbi$ ", "userland: pwd")
+    run("ls", re.compile(r"from-c\.txt\ns\.txt\nrbi\$ "), "userland: ls of the folder the shell is in")
+    run("nosuch", "sh: nosuch: there's no program with that name.", "userland: an unknown program is named")
+    run("crash", "rbi$ ", "userland: a program that crashes doesn't take the shell with it")
+    run("echo a |", "a | needs a program on each side", "userland: a broken line is explained")
+    print_small(*screenshot(f"{firmware}-userland"), f"{firmware}-userland")
+    start = len(log_text())
+    type_text("chello spin\n")
+    check(wait_for("Press Ctrl+C to stop me.", start, 20) is not None, "userland: a program that never ends, started from sh")
+    time.sleep(0.5)
+    press("ctrl-c")
+    check(wait_for("^C\nrbi$ ", start, 20) is not None, "userland: Ctrl+C stops the program sh is running, and sh is still there")
+    time.sleep(1.2)             # a second Ctrl+C within a second would stop sh as well
+    run("echo still in sh", "\nstill in sh\nrbi$ ", "userland: sh carries on after Ctrl+C")
+
+    # Programs linked against a real C library (musl), when the image was built with musl-gcc around.
+    has_avx = "Floating point: SSE and AVX" in boot
+    check(("Floating point: SSE and AVX" in boot) == (firmware == "uefi"),
+          "boot log: AVX is on exactly where the virtual CPU has it (the UEFI run), SSE alone on the other")
+    if "clib\n" in out_ls:
+        for prog, kind in (("clib", "fixed addresses"), ("clibpie", "a static position-independent program")):
+            start = len(log_text())
+            type_text(prog + " one\n")
+            log = wait_for(re.compile(r"(\d+ of \d+ checks passed\.|was stopped: invalid opcode.*\])\nrbi\$ "), start, 90)
+            out_libc = (log or log_text())[start:]
+            vex = re.search(r"invalid opcode at \S+, bytes (c4|c5) ", out_libc)
+            if vex and not has_avx:
+                # The musl this image was linked with was built for newer CPUs (x86-64-v3: AVX2 and BMI), as some
+                # distributions now build everything; this virtual CPU is a plain x86-64 one.
+                print(f"[SKIP] libc: {prog} needs a newer CPU than this one (the musl it was linked with is built for x86-64-v3). The kernel stopped it cleanly.", flush=True)
+                continue
+            check("checks passed." in out_libc, f"libc: {prog} ({kind}) runs to the end")
+            m = re.search(r"(\d+) of (\d+) checks passed", out_libc)
+            check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 11 and "WRONG" not in out_libc,
+                  f"libc: {prog}: all its checks passed ({m.group(0) if m else 'no count'}): printf, malloc, stdio files, qsort, readdir, fork, pipes, usleep, execlp")
+            check("hasn't got yet" not in out_libc, f"libc: {prog} asked for no system call the kernel lacks")
+            check(f'I was started as "{prog}" with 1 argument.' in out_libc, f"libc: {prog} got its arguments")
+    else:
+        print("[SKIP] libc: no musl-gcc when the image was built, so clib isn't in /bin", flush=True)
+    run("exit 0", "\nrbi> ", "userland: exit goes back to the kernel's shell, which is still in /")
+    before = run("mem", re.compile(r"Pages \(4 KiB\): +(\d+) free"), "mem")
+    for _ in range(3):
+        run("run /bin/hello", "in its own address space.\nrbi> ", "run PATH runs a program by its path")
+    run("crash", "The kernel is fine.", "crash, once more")
+    after = run("mem", re.compile(r"Pages \(4 KiB\): +(\d+) free"), "mem again")
+    free1 = re.search(r"Pages \(4 KiB\): +(\d+) free", before).group(1)
+    free2 = re.search(r"Pages \(4 KiB\): +(\d+) free", after).group(1)
+    check(free1 == free2, f"a program's memory is all given back when it ends ({free1} pages free before four runs, {free2} after)")
+    print_small(*screenshot(f"{firmware}-programs"), f"{firmware}-programs")
     # UK layout: shift+2 is ", shift+3 is £, shift+' is @, the key by enter is #
     start = len(log_text())
     type_text("echo ")
@@ -281,6 +413,20 @@ try:
     start = len(log_text())
     com1.sendall(b"echo typo\x7f\x7fo\x1b[A!\r\n")
     check(wait_for("\ntyo!\n", start, 20) is not None, "serial Backspace (DEL) works, arrows are skipped, LF after CR too")
+    start = len(log_text())
+    com1.sendall(b"hello\r")
+    check(wait_for("Hello from Ring 3!", start, 20) is not None, "programs run from the serial port too")
+    start = len(log_text())
+    com1.sendall(b"chello spin\r")
+    check(wait_for("Press Ctrl+C to stop me.", start, 20) is not None, "a program that never ends, started from the serial port")
+    time.sleep(0.3)
+    com1.sendall(b"\x03")
+    check(wait_for("chello was stopped by Ctrl+C.", start, 20) is not None, "Ctrl+C from a serial terminal stops it")
+    start = len(log_text())
+    com1.sendall(b"chello ask\r")
+    check(wait_for("What's your name? ", start, 20) is not None, "a program asks for input over the serial port")
+    com1.sendall(b"Maddie\r")
+    check(wait_for("Hello, Maddie! Nice to meet you.", start, 20) is not None, "and reads the line typed there")
     start = len(log_text())
     com1.sendall(b"about\r")
     check(wait_for("Part of RBI OS", start, 20) is not None, "about, over the serial port")

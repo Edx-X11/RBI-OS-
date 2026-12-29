@@ -1,0 +1,570 @@
+// kernel/task.rbis: several programs at once. Tasks, the scheduler, pipes and the terminal they share. (BSD-2-Clause)
+//
+// A task is a running program: its address space, its registers while it isn't running, its open files. The
+// timer interrupts whichever task is running 100 times a second, and the scheduler picks the next one that is
+// ready, in turn (round robin). A task that has to wait (for a key, for a pipe, for a child to end) is set aside
+// until something changes, and then makes the same system call again.
+//
+// The design keeps one rule that makes everything else simple: a task is never left half-way through the kernel.
+// Whenever it stops running, all of its state is in its saved frame, so there is one kernel stack, not one per
+// task, and switching tasks is "save this frame, load that one". Linux and FreeBSD give every task a kernel
+// stack of its own instead, which costs memory but lets a task sleep in the middle of a system call; that is a
+// change for later, when drivers need it.
+
+const MAX_TASKS = 16
+const TASK_FREE = 0
+const TASK_READY = 1        // can run
+const TASK_BLOCKED = 2      // waiting: for a time (wake_at), or for anything to change
+const TASK_ZOMBIE = 3       // ended; its parent hasn't asked how yet
+
+const FILE_NONE = 0
+const FILE_TERMINAL = 1
+const FILE_NODE = 2         // a file or folder in the filesystem
+const FILE_PIPE_READ = 3
+const FILE_PIPE_WRITE = 4
+
+const PIPE_SIZE = 4096
+const FRAME_SIZE = 176      // InterruptFrame.size: 22 registers
+
+struct Proc {
+    pid: u64,
+    parent: u64,        // the pid that started it (0: the shell)
+    state: u64,
+    wake_at: u64,       // the tick a sleeping task wakes at (0: not sleeping)
+    fs_base: u64,       // where it keeps its thread's own data (the FS register)
+    space: u64,         // its page tables
+    how: u64,           // PROC_EXITED, PROC_FAULTED or PROC_STOPPED, once it has ended
+    exit_code: u64,
+    fault: u64,         // the CPU exception that stopped it
+    fault_at: u64,      // the address it touched, for a page fault
+    fault_rip: u64,     // where its code was
+    heap_start: u64,
+    heap_end: u64,      // brk: the end of the heap
+    mmap_next: u64,
+    calls: u64,         // system calls it made
+    unknown: u64,       // ...that this kernel hasn't got yet
+    cwd: u64,           // the folder it is in
+    sig_ignore: u64     // signals it has asked to ignore, one bit each (bit 2: the interrupt key)
+}
+
+struct OpenFile {
+    kind: u64,          // FILE_NONE for a free slot
+    node: u64,          // the file's node, or the pipe
+    offset: u64,
+    flags: u64
+}
+
+struct Pipe {
+    data: u64,          // PIPE_SIZE bytes, used as a ring
+    head: u64,          // where the next byte to read is
+    count: u64,         // bytes waiting
+    readers: u64,       // open read ends, over all tasks
+    writers: u64
+}
+
+struct Sched {
+    current: u64,       // the slot of the task that is loaded into `proc` (MAX_TASKS: none)
+    last: u64,          // the slot that ran last, so the next search starts after it
+    next_pid: u64,
+    live: u64,          // tasks that are ready or blocked
+    root_pid: u64,      // the task the shell started and is waiting for
+    switches: u64,      // times a task was put on the CPU, since boot
+    started: u64,       // tasks started since boot
+    last_break: u64     // the tick Ctrl+C was last pressed
+}
+
+// How the shell's task ended, for the shell to say.
+struct Ended {
+    how: u64,
+    exit_code: u64,
+    fault: u64,
+    fault_at: u64,
+    fault_rip: u64
+}
+
+struct Tty {
+    edit_len: u64,      // the line being typed
+    ready_len: u64,     // whole lines waiting to be read
+    ready_pos: u64,
+    eof: u64            // Ctrl+D on an empty line: the next read says "end of input"
+}
+
+// `proc` is the task that is running: its slot's contents, copied in when it goes on the CPU and back when it
+// comes off, so the system calls can just say proc.heap_end.
+var proc = Proc { pid: 0, parent: 0, state: 0, wake_at: 0, fs_base: 0, space: 0, how: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0, heap_start: 0, heap_end: 0, mmap_next: 0, calls: 0, unknown: 0, cwd: 0, sig_ignore: 0 }
+var sched = Sched { current: 16, last: 0, next_pid: 1, live: 0, root_pid: 0, switches: 0, started: 0, last_break: 0 }
+var ended = Ended { how: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0 }
+var tty = Tty { edit_len: 0, ready_len: 0, ready_pos: 0, eof: 0 }
+
+let task_table = reserve(144 * 16)              // Proc.size * MAX_TASKS
+let task_frames = reserve(176 * 16)             // FRAME_SIZE * MAX_TASKS
+let task_files = reserve(32 * 16 * 16)          // OpenFile.size * MAX_FILES * MAX_TASKS
+var shell_cwd = 0                               // the shell's folder while tasks run (0: no tasks running)
+let tty_edit = reserve(256)
+let tty_ready = reserve(1024)
+
+fn task_slot(i) { return ((task_table as u64) + i * Proc.size) as *mut Proc }
+
+fn task_frame(i) { return ((task_frames as u64) + i * FRAME_SIZE) as *mut InterruptFrame }
+
+fn task_file(i, fd) { return ((task_files as u64) + (i * MAX_FILES + fd) * OpenFile.size) as *mut OpenFile }
+
+// The running task's open file `fd`, or 0 if that isn't one.
+fn file_slot(fd) {
+    return 0 if fd < 0 or fd >= MAX_FILES or sched.current >= MAX_TASKS
+    let f = task_file(sched.current, fd)
+    return 0 if f.kind == FILE_NONE
+    return f as u64
+}
+
+// Copies the running task's state back to its slot.
+fn task_store() {
+    return 0 if sched.current >= MAX_TASKS
+    proc.cwd = fs.cwd
+    memcpy(task_slot(sched.current) as *mut u8, addr(proc) as *mut u8, Proc.size)
+    return 0
+}
+
+// Makes slot i the running task (its state, not yet the CPU).
+fn task_fetch(i) {
+    memcpy(addr(proc) as *mut u8, task_slot(i) as *mut u8, Proc.size)
+    sched.current = i
+    fs.cwd = proc.cwd != 0 ? proc.cwd : fs.root       // each task is in a folder of its own
+    return 0
+}
+
+fn task_free_slot() {
+    for i in 0..<MAX_TASKS {
+        return i if task_slot(i).state == TASK_FREE
+    }
+    return -1
+}
+
+fn task_by_pid(pid) {
+    for i in 0..<MAX_TASKS {
+        let t = task_slot(i)
+        return i if t.state != TASK_FREE and t.pid == pid
+    }
+    return -1
+}
+
+// Every waiting task that isn't asleep gets to try again. Called whenever something changed that a task might
+// have been waiting for: a pipe moved, a task ended, a line was typed.
+fn sched_wake_all() {
+    for i in 0..<MAX_TASKS {
+        let t = task_slot(i)
+        if t.state == TASK_BLOCKED and t.wake_at == 0 { t.state = TASK_READY }
+    }
+    if sched.current < MAX_TASKS and proc.state == TASK_BLOCKED and proc.wake_at == 0 { proc.state = TASK_READY }
+    return 0
+}
+
+fn sched_wake_sleepers() {
+    for i in 0..<MAX_TASKS {
+        let t = task_slot(i)
+        if t.state == TASK_BLOCKED and t.wake_at != 0 and ticks >= t.wake_at {
+            t.wake_at = 0
+            t.state = TASK_READY
+        }
+    }
+    return 0
+}
+
+// The next ready task after the one that ran last, or -1.
+fn sched_pick() {
+    for step in 1..<(MAX_TASKS + 1) {
+        let i = (sched.last + step) % MAX_TASKS
+        return i if task_slot(i).state == TASK_READY
+    }
+    return -1
+}
+
+// True if any task has this file open, or is in this folder (or one inside it). Removing it then would leave
+// them holding memory that has been freed, so it's refused.
+fn task_uses_node(node) {
+    let mine = fs.cwd
+    var used = false
+    for i in 0..<MAX_TASKS {
+        let t = task_slot(i)
+        continue if t.state != TASK_READY and t.state != TASK_BLOCKED
+        for fd in 0..<MAX_FILES {
+            let f = task_file(i, fd)
+            if f.kind == FILE_NODE and f.node == node { used = true }
+        }
+        let where = i == sched.current ? mine : t.cwd
+        if where != 0 {
+            fs.cwd = where
+            if fs_holds_cwd(node) { used = true }
+        }
+    }
+    if shell_cwd != 0 {
+        fs.cwd = shell_cwd
+        if fs_holds_cwd(node) { used = true }
+    }
+    fs.cwd = mine
+    return used
+}
+
+// --- pipes -------------------------------------------------------------------------------------------------------
+
+fn pipe_new() {
+    let p = kmalloc(Pipe.size) as *mut Pipe
+    return 0 if p == 0
+    p.data = kmalloc(PIPE_SIZE)
+    if p.data == 0 {
+        kfree(p as u64)
+        return 0
+    }
+    p.head = 0
+    p.count = 0
+    p.readers = 1
+    p.writers = 1
+    return p as u64
+}
+
+// One more task (or descriptor) holds this end of a pipe.
+fn file_hold(f: *mut OpenFile) {
+    if f.kind == FILE_PIPE_READ { (f.node as *mut Pipe).readers += 1 }
+    if f.kind == FILE_PIPE_WRITE { (f.node as *mut Pipe).writers += 1 }
+    return 0
+}
+
+// Closes one open file. A pipe is freed when its last end closes; whoever waits on it gets to look again.
+fn file_release(f: *mut OpenFile) {
+    if f.kind == FILE_PIPE_READ or f.kind == FILE_PIPE_WRITE {
+        let p = f.node as *mut Pipe
+        if f.kind == FILE_PIPE_READ { p.readers -= 1 } else { p.writers -= 1 }
+        if p.readers == 0 and p.writers == 0 {
+            kfree(p.data)
+            kfree(p as u64)
+        }
+        sched_wake_all()
+    }
+    f.kind = FILE_NONE
+    f.node = 0
+    return 0
+}
+
+// Takes up to n bytes out of a pipe into kernel memory; how many.
+fn pipe_take(p: *mut Pipe, dst: *mut u8, n) {
+    var got = 0
+    let data = p.data as *mut u8
+    while got < n and p.count > 0 {
+        dst[got] = data[p.head]
+        p.head = (p.head + 1) % PIPE_SIZE
+        p.count -= 1
+        got += 1
+    }
+    return got
+}
+
+// Puts up to n bytes into a pipe; how many fitted.
+fn pipe_put(p: *mut Pipe, src: *mut u8, n) {
+    var put = 0
+    let data = p.data as *mut u8
+    while put < n and p.count < PIPE_SIZE {
+        data[(p.head + p.count) % PIPE_SIZE] = src[put]
+        p.count += 1
+        put += 1
+    }
+    return put
+}
+
+// --- the terminal ------------------------------------------------------------------------------------------------
+
+fn tty_reset() {
+    tty.edit_len = 0
+    tty.ready_len = 0
+    tty.ready_pos = 0
+    tty.eof = 0
+    return 0
+}
+
+// One typed key, while programs are running. The terminal collects a whole line (with echo and Backspace) before
+// any program sees it; Ctrl+D on an empty line means "end of input".
+fn tty_feed(key) {
+    let edit = tty_edit as *mut u8
+    if key == 4 {
+        if tty.edit_len == 0 {
+            tty.eof = 1
+            sched_wake_all()
+        }
+        return 0
+    }
+    if key == 10 {
+        print("")
+        if tty.ready_pos == tty.ready_len {
+            tty.ready_pos = 0
+            tty.ready_len = 0
+        }
+        if tty.ready_len + tty.edit_len + 1 <= 1024 {
+            memcpy((tty_ready as *mut u8) + tty.ready_len, edit, tty.edit_len)
+            tty.ready_len += tty.edit_len
+            (tty_ready as *mut u8)[tty.ready_len] = 10
+            tty.ready_len += 1
+        }
+        tty.edit_len = 0
+        sched_wake_all()
+        return 0
+    }
+    if key == 8 {
+        if tty.edit_len > 0 {
+            tty.edit_len -= 1
+            putc(8)
+            putc(32)
+            putc(8)
+        }
+        return 0
+    }
+    return 0 if key < 32 or key > 126 or tty.edit_len >= 254
+    edit[tty.edit_len] = key
+    tty.edit_len += 1
+    putc(key)
+    return 0
+}
+
+// --- starting and ending tasks ---------------------------------------------------------------------------------
+
+// Starts a program as a new task, with the arguments in arg_block. Returns its pid, or 0 with elf.err set.
+fn task_spawn(image: *u8, size, parent) {
+    if !user_ready and !target_is_linux() {
+        elf.err = ELF_EOFF
+        return 0
+    }
+    let i = task_free_slot()
+    if i < 0 {
+        elf.err = ELF_ENOMEM
+        return 0
+    }
+    return 0 unless proc_image(image, size)
+    let t = task_slot(i)
+    memset(t as *mut u8, 0, Proc.size)
+    t.pid = sched.next_pid
+    sched.next_pid += 1
+    t.parent = parent
+    t.state = TASK_READY
+    t.space = loaded.space
+    t.heap_start = loaded.heap
+    t.heap_end = loaded.heap
+    t.mmap_next = USER_MMAP_BASE
+    t.cwd = fs.cwd                      // it starts where whoever started it is
+    let f = task_frame(i)
+    memset(f as *mut u8, 0, FRAME_SIZE)
+    f.rip = loaded.entry
+    f.cs = SEL_USER_CODE
+    f.rflags = 0x202                    // interrupts on
+    f.rsp = loaded.sp
+    f.ss = SEL_USER_DATA
+    memcpy(fpu_area(i), fpu_area(FPU_CLEAN), FPU_AREA)
+    for fd in 0..<MAX_FILES {
+        let file = task_file(i, fd)
+        file.kind = fd < 3 ? FILE_TERMINAL : FILE_NONE
+        file.node = 0
+        file.offset = 0
+        file.flags = fd == 0 ? 0 : 1
+    }
+    sched.live += 1
+    sched.started += 1
+    return t.pid
+}
+
+// Ends the task in slot i: closes its files, frees its memory, and leaves its result for its parent (or for the
+// shell). The running task must have been stored first.
+fn task_end(i, how, code) {
+    let t = task_slot(i)
+    return 0 if t.state == TASK_FREE or t.state == TASK_ZOMBIE
+    for fd in 0..<MAX_FILES {
+        let f = task_file(i, fd)
+        file_release(f) if f.kind != FILE_NONE
+    }
+    if i == sched.current and !target_is_linux() { write_cr3(vm.kernel_tables) }   // off its page tables first
+    vm_space_free(t.space)
+    t.space = 0
+    t.how = how
+    t.exit_code = code
+    for c in 0..<MAX_TASKS {
+        let child = task_slot(c)
+        continue if child.state == TASK_FREE or child.parent != t.pid
+        child.parent = 0                    // its children are the shell's now
+        if child.state == TASK_ZOMBIE { child.state = TASK_FREE }
+    }
+    if t.pid == sched.root_pid {
+        ended.how = how
+        ended.exit_code = code
+        ended.fault = t.fault
+        ended.fault_at = t.fault_at
+        ended.fault_rip = t.fault_rip
+    } else if how == PROC_FAULTED {
+        set_fg(ROSE_MUTED)
+        puts("[task {t.pid} was stopped: {exception_name(t.fault)} at ")
+        put_hex(t.fault == 14 ? t.fault_at : t.fault_rip)
+        if t.fault != 14 {
+            puts(", bytes")
+            for b in 0..<8 {
+                let byte = (fault_code as *mut u8)[b]
+                putc(32)
+                putc("0123456789abcdef"[byte >> 4])
+                putc("0123456789abcdef"[byte & 15])
+            }
+        }
+        print("]")
+        set_fg(ROSE_TEXT)
+    }
+    t.state = t.parent != 0 and task_by_pid(t.parent) >= 0 ? TASK_ZOMBIE : TASK_FREE
+    sched.live -= 1
+    if i == sched.current { memcpy(addr(proc) as *mut u8, t as *mut u8, Proc.size) }
+    sched_wake_all()
+    return 0
+}
+
+// Ctrl+C: the interrupt key. Every task stops except those that asked to ignore it (a shell does, so that
+// Ctrl+C ends the program it is running and not the shell). Pressed twice within a second, it stops them too.
+fn sched_interrupt() {
+    let again = sched.last_break != 0 and ticks - sched.last_break < TICKS_PER_SECOND
+    sched.last_break = ticks
+    if again {
+        sched_stop_all()
+        return 0
+    }
+    task_store()
+    tty.edit_len = 0
+    print("^C")
+    for i in 0..<MAX_TASKS {
+        let t = task_slot(i)
+        continue if t.state != TASK_READY and t.state != TASK_BLOCKED
+        task_end(i, PROC_STOPPED, 130) if (t.sig_ignore & 4) == 0
+    }
+    return 0
+}
+
+// Every running task stops, whatever it asked.
+fn sched_stop_all() {
+    task_store()
+    for i in 0..<MAX_TASKS {
+        let s = task_slot(i).state
+        task_end(i, PROC_STOPPED, 130) if s == TASK_READY or s == TASK_BLOCKED
+    }
+    for i in 0..<MAX_TASKS { task_slot(i).state = TASK_FREE }
+    return 0
+}
+
+// Hands the CPU back to the scheduler loop. (In the unit tests, which run as a Linux program, there's no Ring 3
+// to leave: the caller just returns.)
+fn sched_leave() {
+    sched.current = MAX_TASKS           // nothing is on the CPU now
+    user_leave(user_saved_rsp, 1) unless target_is_linux()
+    return 0
+}
+
+// Takes the running task off the CPU with its registers saved from `frame`.
+fn task_park(frame: *InterruptFrame, state) {
+    return 0 if sched.current >= MAX_TASKS
+    memcpy(task_frame(sched.current) as *mut u8, frame as *mut u8, FRAME_SIZE)
+    fpu_save(fpu_area(sched.current))
+    proc.state = state
+    task_store()
+    sched_leave()
+    return 0
+}
+
+// A CPU exception while a task was running: the task ends, the kernel doesn't.
+fn proc_fault(frame: *InterruptFrame) {
+    proc.fault = frame.vector
+    proc.fault_rip = frame.rip
+    proc.fault_at = 0
+    if frame.vector == 14 and !target_is_linux() { proc.fault_at = read_cr2() }
+    memset(fault_code, 0, 16)
+    vm_copy_in(proc.space, fault_code, frame.rip, 8)
+    task_store()
+    // What a parent is told, as 128 + the signal Linux would send for this exception.
+    let code = match frame.vector {
+        0 => 136,           // divide error: SIGFPE (8)
+        3 => 133,           // breakpoint: SIGTRAP (5)
+        6 => 132,           // invalid opcode: SIGILL (4)
+        16 => 136,          // x87 and SSE arithmetic errors: SIGFPE
+        19 => 136,
+        _ => 139            // page faults, general protection and the rest: SIGSEGV (11)
+    }
+    task_end(sched.current, PROC_FAULTED, code)
+    sched_leave()
+    return 0
+}
+
+// Keys typed while tasks run go to the terminal; Ctrl+C (on the keyboard or a serial terminal) stops them all.
+fn tty_poll() {
+    loop {
+        let sc = keyboard_next()
+        break if sc < 0
+        let key = decode_scancode(sc)
+        tty_feed(key) if key != 0
+    }
+    loop {
+        let c = serial_next()
+        break if c < 0
+        if c == 3 {
+            kbd_break = true
+            continue
+        }
+        let key = serial_translate(c)
+        tty_feed(key) if key != 0
+    }
+    if kbd_break {
+        kbd_break = false
+        sched_interrupt()
+    }
+    return 0
+}
+
+// Runs tasks until none are left: picks the next ready one, puts it on the CPU, and gets control back when the
+// timer interrupts it or it waits or ends. With every task waiting, the CPU sleeps until the next interrupt.
+fn sched_run() {
+    tty_reset()
+    shell_cwd = fs.cwd                  // the shell's own folder, put back when the tasks are done
+    loop {
+        tty_poll()
+        sched_wake_sleepers()
+        let i = sched_pick()
+        if i < 0 {
+            break if sched.live == 0
+            asm!("sti; hlt")
+            continue
+        }
+        cli()
+        task_fetch(i)
+        sched.last = i
+        sched.switches += 1
+        wrmsr(MSR_FS_BASE, proc.fs_base)
+        write_cr3(proc.space)
+        fpu_load(fpu_area(i))
+        user_resume(task_frame(i), addr(user_saved_rsp))
+        write_cr3(vm.kernel_tables)
+        sched.current = MAX_TASKS
+        sti()
+    }
+    sched.current = MAX_TASKS
+    fs.cwd = shell_cwd
+    shell_cwd = 0
+    wrmsr(MSR_FS_BASE, 0)
+    sti()
+    for i in 0..<MAX_TASKS { task_slot(i).state = TASK_FREE }     // zombies nobody asked about
+    return 0
+}
+
+// Runs a program from memory, with the arguments in arg_block, and waits for it and everything it starts.
+// Returns how it ended (PROC_EXITED, PROC_FAULTED or PROC_STOPPED; `ended` has the details), or 0 when it couldn't
+// be started (elf.err says why).
+fn proc_run(image: *u8, size) {
+    if !user_ready {
+        elf.err = ELF_EOFF
+        return 0
+    }
+    ended.how = 0
+    ended.exit_code = 0
+    kbd_break = false
+    let pid = task_spawn(image, size, 0)
+    return 0 if pid == 0
+    sched.root_pid = pid
+    sched_run()
+    sched.root_pid = 0
+    return ended.how
+}

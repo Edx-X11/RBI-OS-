@@ -3,7 +3,9 @@
 @interrupt
 fn on_interrupt(frame: *InterruptFrame) {
     let v = frame.vector
+    let from_program = (frame.cs & 3) == 3
     if v < 32 {
+        proc_fault(frame) if from_program      // a program broke a rule: it stops, the kernel carries on
         kernel_panic(frame)
     } else if v == IRQ_BASE {
         pit_tick()
@@ -15,6 +17,7 @@ fn on_interrupt(frame: *InterruptFrame) {
         let irq = v - IRQ_BASE
         pic_eoi(irq) unless pic_spurious(irq)
     }
+    task_park(frame, TASK_READY) if from_program and v == IRQ_BASE     // the timer: the next task's turn
     return 0
 }
 

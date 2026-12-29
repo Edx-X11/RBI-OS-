@@ -1,0 +1,385 @@
+// kernel/proc.rbis: running a program outside the kernel, in Ring 3, in its own address space. (BSD-2-Clause)
+//
+// The CPU has rings: the kernel runs in Ring 0 and may do anything; a program runs in Ring 3, where it can only
+// touch its own memory and has to ask the kernel for everything else with the `syscall` instruction. If it does
+// something it may not (reads memory it hasn't got, runs a kernel-only instruction), the CPU hands control back
+// to the kernel, which stops the program and carries on.
+//
+// This file is the machinery: getting into Ring 3 and out again, and laying out a new program's memory.
+// task.rbis runs several programs at once on top of it.
+
+const USER_STACK_TOP = 0x00007FFFFFE00000
+const USER_STACK_PAGES = 64                 // 256 KiB
+const USER_MMAP_BASE = 0x00007F0000000000   // where mmap hands out memory, upwards from here
+const USER_HEAP_MAX = 0x4000000             // brk may grow the heap to 64 MiB
+const USER_ARGS_MAX = 15
+const USER_ENV_MAX = 15
+const SYSCALL_STACK_SIZE = 32768
+const MAX_FILES = 16
+
+const MSR_EFER = 0xC0000080
+const MSR_STAR = 0xC0000081
+const MSR_LSTAR = 0xC0000082
+const MSR_FMASK = 0xC0000084
+const MSR_FS_BASE = 0xC0000100
+const MSR_GS_BASE = 0xC0000101
+const MSR_KERNEL_GS_BASE = 0xC0000102
+
+const PROC_EXITED = 1       // it called exit
+const PROC_FAULTED = 2      // the CPU stopped it
+const PROC_STOPPED = 3      // Ctrl+C, or another program's kill
+
+var user_saved_rsp = 0          // the kernel's stack where it stepped into the program, to come back to
+var user_ready = false
+var random_state = 0x2545F4914F6CDD1D
+
+let percpu = reserve(16)                // [0] the stack for system calls, [8] the program's stack while it's saved
+let syscall_stack = reserve(32768)
+let stack_image = reserve(4096)         // the top page of a new program's stack, built here and copied in
+let stack_argv = reserve(256)
+let arg_block = reserve(2048)           // a new program's arguments, one after another, each ended by a 0
+var arg_count = 0
+var arg_bytes = 0
+let env_block = reserve(1024)           // and its environment: NAME=value strings, the same way
+var env_count = 0
+var env_bytes = 0
+let fault_code = reserve(16)            // the bytes of the instruction a program was stopped at
+
+// --- stepping in and out of Ring 3 -----------------------------------------------------------------------------
+
+// Where `syscall` lands. The CPU has put the program's next instruction in rcx and its flags in r11, and has
+// changed nothing else: not even the stack. So: swap in the kernel's GS (which points at `percpu`), park the
+// program's stack pointer, take the kernel's, and build the same frame an interrupt makes, so one kind of frame
+// describes a stopped program however it stopped.
+@naked
+fn syscall_entry() {
+    asm!("swapgs")
+    asm!(".byte 0x65, 0x48, 0x89, 0x24, 0x25, 0x08, 0, 0, 0")     // mov gs:[8], rsp
+    asm!(".byte 0x65, 0x48, 0x8b, 0x24, 0x25, 0x00, 0, 0, 0")     // mov rsp, gs:[0]
+    asm!("push 0x3b")                                              // ss
+    asm!(".byte 0x65, 0xff, 0x34, 0x25, 0x08, 0, 0, 0")           // push qword ptr gs:[8]: its rsp
+    asm!("push r11; push 0x43; push rcx; push 0; push 256")       // flags, cs, rip, no error code, "vector" 256
+    asm!("swapgs")                                                 // GS is the program's again from here on
+    asm!("push rax; push rbx; push rcx; push rdx; push rsi; push rdi; push rbp; push r8")
+    asm!("push r9; push r10; push r11; push r12; push r13; push r14; push r15")
+    asm!("mov rdi, rsp; cld; call f_syscall_dispatch")
+    asm!("pop r15; pop r14; pop r13; pop r12; pop r11; pop r10; pop r9")
+    asm!("pop r8; pop rbp; pop rdi; pop rsi; pop rdx; pop rcx; pop rbx; pop rax")
+    asm!("add rsp, 16; iretq")
+}
+
+// Saves the kernel's place (its callee-saved registers and stack pointer, at *save), then drops to Ring 3 with
+// every register taken from `frame`: the same frame an interrupt or a system call saves, so this both starts a
+// new program and picks one up where it was stopped. It "returns" when user_leave is called. Interrupts must be
+// off: the stack pointer walks through the frame itself.
+@naked
+fn user_resume(frame, save) {
+    asm!("push rbx; push rbp; push r12; push r13; push r14; push r15")
+    asm!("mov qword ptr [rsi], rsp")
+    asm!("mov rsp, rdi")
+    asm!("pop r15; pop r14; pop r13; pop r12; pop r11; pop r10; pop r9")
+    asm!("pop r8; pop rbp; pop rdi; pop rsi; pop rdx; pop rcx; pop rbx; pop rax")
+    asm!("add rsp, 16; iretq")
+}
+
+// Goes back to where user_resume was called, making it return `value`. Whatever kernel stack this is called on (a
+// system call's or an interrupt's) is simply left behind; both start from their tops next time.
+@naked
+fn user_leave(saved, value) {
+    asm!("mov rsp, rdi; mov rax, rsi")
+    asm!("pop r15; pop r14; pop r13; pop r12; pop rbp; pop rbx; ret")
+}
+
+// --- floating point and vector registers -------------------------------------------------------------------------
+//
+// Programs use the SSE registers all the time (C compilers copy memory and do arithmetic with them), and the
+// kernel never does. So their contents belong to whichever task is running, and are saved when a task comes off
+// the CPU and put back when it goes on again. On a CPU with AVX the wider registers are switched on and saved
+// too (xsave); otherwise the plain SSE state is (fxsave).
+
+const FPU_AREA = 1024               // room for the x87, SSE and AVX state (832 bytes), on a 64-byte boundary
+const FPU_CLEAN = 16                // the slot after the tasks': the state every new program starts with
+var fpu_avx = false
+let fpu_raw = reserve(1024 * 17 + 64)
+let fpu_regs = reserve(16)
+
+fn fpu_area(slot) { return ((((fpu_raw as u64) + 63) & ~63) + slot * FPU_AREA) as *mut u8 }
+
+@naked
+fn fx_save(area) {
+    asm!(".byte 0x48, 0x0f, 0xae, 0x07")                                  // fxsave64 [rdi]
+    asm!("ret")
+}
+
+@naked
+fn fx_load(area) {
+    asm!(".byte 0x48, 0x0f, 0xae, 0x0f")                                  // fxrstor64 [rdi]
+    asm!("ret")
+}
+
+@naked
+fn x_save(area) {
+    asm!("mov rax, 7; xor rdx, rdx; .byte 0x48, 0x0f, 0xae, 0x27; ret")   // xsave64 [rdi], for x87 + SSE + AVX
+}
+
+@naked
+fn x_load(area) {
+    asm!("mov rax, 7; xor rdx, rdx; .byte 0x48, 0x0f, 0xae, 0x2f; ret")   // xrstor64 [rdi]
+}
+
+// Saves the running program's floating point and vector registers.
+fn fpu_save(area) {
+    return 0 if target_is_linux()
+    if fpu_avx { x_save(area) } else { fx_save(area) }
+    return 0
+}
+
+fn fpu_load(area) {
+    return 0 if target_is_linux()
+    if fpu_avx { x_load(area) } else { fx_load(area) }
+    return 0
+}
+
+// Switches floating point on: SSE always (every x86-64 CPU has it), AVX when the CPU has it and its state fits.
+fn fpu_init() {
+    // CR0: clear EM, set MP. CR4: OSFXSR and OSXMMEXCPT. Then fninit.
+    asm!("mov rax, cr0; mov rcx, 4; not rcx; and rax, rcx; or rax, 2; mov cr0, rax")
+    asm!("mov rax, cr4; or rax, 0x600; mov cr4, rax; .byte 0xdb, 0xe3")
+    let r = fpu_regs as *mut u32
+    cpuid(1, r)
+    let has_xsave = ((r[2] >> 26) & 1) == 1
+    let has_avx = ((r[2] >> 28) & 1) == 1
+    if has_xsave and has_avx {
+        // CR4.OSXSAVE, then XCR0 = x87 | SSE | AVX (xsetbv with ecx = 0, edx:eax = 7).
+        asm!("mov rax, cr4; or rax, 0x40000; mov cr4, rax")
+        asm!("xor rcx, rcx; xor rdx, rdx; mov rax, 7; .byte 0x0f, 0x01, 0xd1")
+        fpu_avx = true
+    }
+    fpu_save(fpu_area(FPU_CLEAN))
+    return 0
+}
+
+// The CPU's cycle counter, to stir the random numbers.
+fn cycles() {
+    asm!("rdtsc; shl rdx, 32; or rax, rdx; leave; ret")
+    return 0
+}
+
+// Random bytes for programs (stack protectors, hash seeds). xorshift stirred with the cycle counter: fine for
+// those, NOT good enough for keys or passwords. A real entropy pool comes with the hardware drivers.
+fn random_next() {
+    var x = random_state ^ cycles()
+    x = x ^ (x << 13)
+    x = x ^ ((x >> 7) & 0x01FFFFFFFFFFFFFF)
+    x = x ^ (x << 17)
+    random_state = x
+    return x
+}
+
+// Sets the CPU up for programs: the `syscall` instruction, the kernel's GS, and floating point.
+fn user_init() {
+    let p = percpu as *mut u64
+    p[0] = (syscall_stack as u64) + SYSCALL_STACK_SIZE
+    p[1] = 0
+    wrmsr(MSR_EFER, rdmsr(MSR_EFER) | 1)                            // SCE: the syscall instruction
+    wrmsr(MSR_STAR, (SEL_KERNEL_DATA << 48) | (SEL_KERNEL_CODE << 32))
+    let entry = syscall_entry
+    wrmsr(MSR_LSTAR, entry as u64)
+    wrmsr(MSR_FMASK, 0x44700)                                       // on entry clear IF, DF, TF, NT and AC
+    wrmsr(MSR_GS_BASE, 0)
+    wrmsr(MSR_KERNEL_GS_BASE, percpu as u64)
+    fpu_init()
+    user_ready = true
+    return 0
+}
+
+// --- a new program's memory --------------------------------------------------------------------------------------
+
+struct Loaded {
+    space: u64,     // the new address space
+    sp: u64,        // its first stack pointer
+    entry: u64,
+    heap: u64       // where its heap starts
+}
+
+var loaded = Loaded { space: 0, sp: 0, entry: 0, heap: 0 }
+
+fn args_clear() {
+    arg_count = 0
+    arg_bytes = 0
+    return 0
+}
+
+// Adds one argument; false when there are too many or they are too long.
+fn args_add(text: *u8, len) {
+    return false if arg_count >= USER_ARGS_MAX or arg_bytes + len + 1 > 2048
+    let block = arg_block as *mut u8
+    memcpy(block + arg_bytes, text, len)
+    block[arg_bytes + len] = 0
+    arg_bytes += len + 1
+    arg_count += 1
+    return true
+}
+
+fn env_clear() {
+    env_count = 0
+    env_bytes = 0
+    return 0
+}
+
+// Adds one NAME=value; false when there are too many or they are too long.
+fn env_add(text: *u8, len) {
+    return false if env_count >= USER_ENV_MAX or env_bytes + len + 1 > 1024
+    let block = env_block as *mut u8
+    memcpy(block + env_bytes, text, len)
+    block[env_bytes + len] = 0
+    env_bytes += len + 1
+    env_count += 1
+    return true
+}
+
+// The environment a program started from the kernel's shell gets.
+fn env_default() {
+    env_clear()
+    env_add("PATH=/bin", 9)
+    env_add("HOME=/home", 10)
+    return 0
+}
+
+// The arguments for a command typed at the shell: the program's name, then the rest split at spaces.
+fn args_from_line(name: string, rest: string) {
+    args_clear()
+    env_default()
+    args_add(name, str_len(name))
+    var i = 0
+    while rest[i] != 0 {
+        while rest[i] == 32 { i += 1 }
+        break if rest[i] == 0
+        var end = i
+        while rest[end] != 0 and rest[end] != 32 { end += 1 }
+        args_add(rest + i, end - i)
+        i = end
+    }
+    return arg_count
+}
+
+// Builds what a program finds on its stack when it starts, as the System V ABI lays it out: how many arguments,
+// pointers to them, the environment the same way, and a few facts from the kernel (the auxiliary vector). The
+// arguments come from arg_block and the environment from env_block. Returns the stack pointer, or 0 when memory is full.
+fn proc_build_stack(space) {
+    for i in 0..<USER_STACK_PAGES {
+        return 0 unless vm_give_page(space, USER_STACK_TOP - (i + 1) * PAGE_SIZE, PTE_WRITE | vm.nx)
+    }
+    let image = stack_image as *mut u8
+    let argv = stack_argv as *mut u64
+    let base = USER_STACK_TOP - PAGE_SIZE       // the address image[0] will have
+    memset(image, 0, PAGE_SIZE)
+    var off = PAGE_SIZE - 16
+    let random = image + off
+    for i in 0..<2 {
+        let r = random_next()
+        for b in 0..<8 { random[i * 8 + b] = (r >> (b * 8)) & 0xFF }
+    }
+    off -= arg_bytes
+    memcpy(image + off, arg_block, arg_bytes)
+    var at = 0
+    for i in 0..<arg_count {
+        argv[i] = base + off + at
+        while image[off + at] != 0 { at += 1 }
+        at += 1
+    }
+    let argc = arg_count
+    off -= env_bytes
+    memcpy(image + off, env_block, env_bytes)
+    at = 0
+    for i in 0..<env_count {
+        argv[argc + i] = base + off + at
+        while image[off + at] != 0 { at += 1 }
+        at += 1
+    }
+    off = off & ~15
+    let has_phdr = elf.phdr != 0
+    let words = 1 + argc + 1 + env_count + 1 + 2 * (has_phdr ? 12 : 11)
+    if words % 2 == 1 { off -= 8 }              // the stack pointer must be a multiple of 16 at the start
+    off -= words * 8
+    let w = (image + off) as *mut u64
+    var n = 0
+    w[n] = argc
+    n += 1
+    for i in 0..<argc {
+        w[n] = argv[i]
+        n += 1
+    }
+    n += 1                                      // the end of the arguments
+    for i in 0..<env_count {
+        w[n] = argv[argc + i]
+        n += 1
+    }
+    n += 1                                      // the end of the environment
+    if has_phdr {
+        w[n] = 3                                // AT_PHDR: where the program's segment list is
+        w[n + 1] = elf.phdr
+        n += 2
+    }
+    w[n] = 4                                    // AT_PHENT
+    w[n + 1] = ElfSegment.size
+    w[n + 2] = 5                                // AT_PHNUM
+    w[n + 3] = elf.phnum
+    w[n + 4] = 6                                // AT_PAGESZ
+    w[n + 5] = PAGE_SIZE
+    w[n + 6] = 9                                // AT_ENTRY
+    w[n + 7] = elf.entry
+    w[n + 8] = 11                               // AT_UID, AT_EUID, AT_GID, AT_EGID: all 0 (one user so far)
+    w[n + 10] = 12
+    w[n + 12] = 13
+    w[n + 14] = 14
+    w[n + 16] = 23                              // AT_SECURE: 0
+    w[n + 18] = 25                              // AT_RANDOM: 16 random bytes
+    w[n + 19] = base + PAGE_SIZE - 16
+    return 0 unless vm_copy_out(space, base, image, PAGE_SIZE, false)
+    return base + off
+}
+
+// Loads a program into a fresh address space and gets its stack ready, with the arguments in arg_block. True
+// with `loaded` filled in; or false, with elf.err saying why (nothing is kept).
+fn proc_image(image: *u8, size) {
+    let space = vm_space_new()
+    if space == 0 {
+        elf.err = ELF_ENOMEM
+        return false
+    }
+    var sp = 0
+    if elf_load(space, image, size) {
+        sp = proc_build_stack(space)
+        if sp == 0 { elf.err = ELF_ENOMEM }
+    }
+    if sp == 0 {
+        vm_space_free(space)
+        return false
+    }
+    loaded.space = space
+    loaded.sp = sp
+    loaded.entry = elf.entry
+    loaded.heap = (elf.high + 4095) & ~4095
+    return true
+}
+
+// --- programs on board -----------------------------------------------------------------------------------------
+
+// Puts the programs built into the kernel image in /bin, as files. Returns how many.
+fn programs_install() {
+    return 0 if fs.root == 0
+    return 0 if fs_resolve("/bin") == 0 and fs_create("/bin", FS_DIR) == 0
+    let path = call_path as *mut u8
+    var count = 0
+    for i in 0..<PROGRAM_NAMES.len {
+        memcpy(path, "/bin/", 5)
+        let name = PROGRAM_NAMES[i]
+        memcpy(path + 5, name, str_len(name) + 1)
+        var file = fs_resolve(call_path)
+        if file == 0 { file = fs_create(call_path, FS_FILE) }
+        continue if file == 0
+        if fs_write(file, program_bytes(i), PROGRAM_SIZES[i], false) == PROGRAM_SIZES[i] { count += 1 }
+    }
+    return count
+}

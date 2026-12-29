@@ -1,0 +1,267 @@
+// kernel/vm.rbis: virtual memory. Each program gets its own 4-level page tables, an address space. (BSD-2-Clause)
+//
+// An x86-64 address is looked up through four tables of 512 entries (PML4, PDPT, PD, PT), nine bits of the address
+// at each, and the last entry names the 4 KiB page. The top half of every address space is the kernel's and is
+// shared (the same 256 PML4 entries in each); the bottom half belongs to the program.
+//
+// Tables are reached through the HHDM like all physical memory, so this file also runs in the unit tests, on a
+// made-up machine kept in a buffer.
+
+const PTE_PRESENT = 1
+const PTE_WRITE = 2
+const PTE_USER = 4
+const PTE_ADDRESS = 0x000FFFFFFFFFF000
+const USER_TOP = 0x00007FFFFFF00000       // programs live below this; the last megabyte of the half stays empty
+const USER_BOTTOM = 0x10000               // and nothing is mapped in the first 64 KiB, so a null pointer faults
+
+struct Vm {
+    kernel_tables: u64,   // the PML4 the kernel booted with
+    nx: u64,              // the no-execute bit, or 0 when the CPU hasn't got one
+    tables: u64,          // page-table pages in use by programs
+    pages: u64            // data pages in use by programs
+}
+
+var vm = Vm { kernel_tables: 0, nx: 0, tables: 0, pages: 0 }
+
+fn vm_table(phys) { return ((phys & PTE_ADDRESS) + pmm.hhdm) as *mut u64 }
+
+// Where the kernel reaches a physical page.
+fn vm_page(phys) { return ((phys & PTE_ADDRESS) + pmm.hhdm) as *mut u8 }
+
+fn vm_index(virt, level) { return (virt >> (12 + 9 * level)) & 511 }
+
+fn vm_is_user(virt) { return virt >= USER_BOTTOM and virt < USER_TOP }
+
+// Zeroes one 4 KiB page, eight bytes at a time (rep stosq): pages are zeroed and copied by the hundred when
+// programs start, fork and ask for memory, so this is worth doing with the CPU's own string instructions.
+@naked
+fn page_zero(page) {
+    asm!("mov rcx, 512; xor rax, rax; cld")
+    asm!(".byte 0xf3, 0x48, 0xab")              // rep stosq: store rax at [rdi], rcx times
+    asm!("ret")
+}
+
+// Copies one 4 KiB page (rep movsq).
+@naked
+fn page_copy(to, from) {
+    asm!("mov rcx, 512; cld")
+    asm!(".byte 0xf3, 0x48, 0xa5")              // rep movsq: copy [rsi] to [rdi], rcx times
+    asm!("ret")
+}
+
+// A zeroed page for a table or for a program: its physical address, or 0 when memory is full.
+fn vm_zero_page() {
+    let phys = pmm_alloc_page()
+    return 0 if phys == 0
+    page_zero(vm_page(phys))
+    return phys
+}
+
+// Remembers the tables the kernel is running on, and whether pages can be marked no-execute.
+fn vm_init() {
+    vm.kernel_tables = read_cr3() & PTE_ADDRESS
+    vm.nx = ((rdmsr(0xC0000080) >> 11) & 1) == 1 ? (1 << 63) : 0     // EFER.NXE, which Limine turns on when it can
+    return 0
+}
+
+// A new address space: empty below, the kernel's own mappings above. 0 when memory is full.
+fn vm_space_new() {
+    let phys = vm_zero_page()
+    return 0 if phys == 0
+    vm.tables += 1
+    if vm.kernel_tables != 0 {
+        let mine = vm_table(phys)
+        let kernel = vm_table(vm.kernel_tables)
+        for i in 256..<512 { mine[i] = kernel[i] }
+    }
+    return phys
+}
+
+// The page-table entry for an address: a pointer to it, or 0. With `create`, missing tables on the way are made.
+fn vm_entry(space, virt, create) {
+    var table = vm_table(space)
+    var level = 3
+    while level > 0 {
+        let i = vm_index(virt, level)
+        if (table[i] & PTE_PRESENT) == 0 {
+            return 0 unless create
+            let made = vm_zero_page()
+            return 0 if made == 0
+            vm.tables += 1
+            table[i] = made | PTE_PRESENT | PTE_WRITE | PTE_USER
+        }
+        table = vm_table(table[i])
+        level -= 1
+    }
+    return (table + vm_index(virt, 0)) as u64
+}
+
+// Maps one page of a program's memory. `flags` is PTE_WRITE and vm.nx as wanted. False when memory is full or the
+// address isn't a program's to have.
+fn vm_map(space, virt, phys, flags) {
+    return false unless vm_is_user(virt)
+    let e = vm_entry(space, virt, true) as *mut u64
+    return false if e == 0
+    *e = (phys & PTE_ADDRESS) | flags | PTE_PRESENT | PTE_USER
+    return true
+}
+
+// The entry itself (0 when nothing is mapped there).
+fn vm_lookup(space, virt) {
+    return 0 unless vm_is_user(virt)
+    let e = vm_entry(space, virt, false) as *mut u64
+    return 0 if e == 0
+    return *e
+}
+
+// Gives a program a fresh zeroed page at an address, or widens what an existing page there allows.
+fn vm_give_page(space, virt, flags) {
+    let page = virt & ~4095
+    return false unless vm_is_user(page)
+    let have = vm_lookup(space, page)
+    if (have & PTE_PRESENT) != 0 {
+        let e = vm_entry(space, page, false) as *mut u64
+        var merged = have | (flags & PTE_WRITE)
+        if (flags & vm.nx) == 0 { merged = merged & ~vm.nx }     // executable wins when two segments share a page
+        *e = merged
+        return true
+    }
+    let phys = vm_zero_page()
+    return false if phys == 0
+    if !vm_map(space, page, phys, flags) {
+        pmm_free_page(phys)
+        return false
+    }
+    vm.pages += 1
+    return true
+}
+
+// Takes a page away from a program and frees it.
+fn vm_take_page(space, virt) {
+    let page = virt & ~4095
+    return false unless vm_is_user(page)
+    let e = vm_entry(space, page, false) as *mut u64
+    return false if e == 0
+    return false if (*e & PTE_PRESENT) == 0
+    pmm_free_page(*e & PTE_ADDRESS)
+    *e = 0
+    vm.pages -= 1
+    return true
+}
+
+// Where the kernel can reach a byte of a program's memory, or 0 if the program hasn't got it (or may not write
+// it, when `writing`). Good to the end of that page only.
+fn vm_reach(space, virt, writing) {
+    let e = vm_lookup(space, virt)
+    return 0 if (e & PTE_PRESENT) == 0 or (e & PTE_USER) == 0
+    return 0 if writing and (e & PTE_WRITE) == 0
+    return (e & PTE_ADDRESS) + pmm.hhdm + (virt & 4095)
+}
+
+// Copies kernel bytes into a program's memory; false if any of it isn't the program's (writable) memory.
+// `force` writes read-only pages too, for loading a program's code.
+fn vm_copy_out(space, virt, src: *u8, len, force) {
+    var done = 0
+    while done < len {
+        let at = vm_reach(space, virt + done, !force)
+        return false if at == 0
+        var n = PAGE_SIZE - ((virt + done) & 4095)
+        if n > len - done { n = len - done }
+        memcpy(at as *mut u8, src + done, n)
+        done += n
+    }
+    return true
+}
+
+// Copies a program's bytes into kernel memory; false if any of it isn't mapped.
+fn vm_copy_in(space, dst: *mut u8, virt, len) {
+    var done = 0
+    while done < len {
+        let at = vm_reach(space, virt + done, false)
+        return false if at == 0
+        var n = PAGE_SIZE - ((virt + done) & 4095)
+        if n > len - done { n = len - done }
+        memcpy(dst + done, at as *mut u8, n)
+        done += n
+    }
+    return true
+}
+
+// Copies a 0-ended string out of a program, at most max - 1 bytes. Its length, or -1 if it isn't all mapped or
+// is too long.
+fn vm_copy_string(space, dst: *mut u8, virt, max) {
+    var i = 0
+    while i < max {
+        let at = vm_reach(space, virt + i, false)
+        return -1 if at == 0
+        let c = *(at as *mut u8)
+        dst[i] = c
+        return i if c == 0
+        i += 1
+    }
+    dst[max - 1] = 0
+    return -1
+}
+
+// Copies one level of tables and everything below it, pages included. The new table's physical address, or 0
+// when memory ran out (what was copied so far is freed again).
+fn vm_clone_level(from_phys, level) {
+    let made = vm_zero_page()
+    return 0 if made == 0
+    vm.tables += 1
+    let from = vm_table(from_phys)
+    let to = vm_table(made)
+    let last = level == 3 ? 256 : 512
+    for i in 0..<last {
+        let e = from[i]
+        continue if (e & PTE_PRESENT) == 0
+        var copy = 0
+        if level == 0 {
+            copy = pmm_alloc_page()
+            if copy != 0 {
+                page_copy(vm_page(copy), vm_page(e))
+                vm.pages += 1
+            }
+        } else {
+            copy = vm_clone_level(e & PTE_ADDRESS, level - 1)
+        }
+        if copy == 0 {
+            vm_free_level(made, level)
+            return 0
+        }
+        to[i] = copy | (e & ~PTE_ADDRESS)       // the same permissions
+    }
+    if level == 3 {
+        for i in 256..<512 { to[i] = from[i] }  // the kernel's half is shared, not copied
+    }
+    return made
+}
+
+// A second address space holding a copy of everything in the first (for fork). 0 when memory is full.
+fn vm_space_clone(space) { return vm_clone_level(space, 3) }
+
+// Frees one level of tables and everything below it.
+fn vm_free_level(table_phys, level) {
+    let table = vm_table(table_phys)
+    let last = level == 3 ? 256 : 512        // the top table's upper half is the kernel's: leave it
+    for i in 0..<last {
+        let e = table[i]
+        continue if (e & PTE_PRESENT) == 0
+        if level == 0 {
+            pmm_free_page(e & PTE_ADDRESS)
+            vm.pages -= 1
+        } else {
+            vm_free_level(e & PTE_ADDRESS, level - 1)
+        }
+    }
+    pmm_free_page(table_phys & PTE_ADDRESS)
+    vm.tables -= 1
+    return 0
+}
+
+// Frees a whole address space: the program's pages and its tables.
+fn vm_space_free(space) {
+    return 0 if space == 0
+    vm_free_level(space, 3)
+    return 0
+}

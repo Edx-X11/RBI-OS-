@@ -4,3 +4,4 @@ limine-binary/
 *.elf
 *.s
 tests/unit/*_test
+kernel/programs.rbis

@@ -21,6 +21,7 @@ fn kmain() {
     } else {
         log("warn", ROSE_RED, "Limine gave no memory map; page allocation is off.")
     }
+    gdt_init()
     interrupts_init()
     pic_init()
     log(" ok ", ROSE_GREEN, "Interrupt table loaded; the PIC sends IRQs to vectors 32-47.")
@@ -30,6 +31,17 @@ fn kmain() {
     log(" ok ", ROSE_GREEN, "Timer at {TICKS_PER_SECOND} Hz and the PS/2 keyboard ({layout_name()} layout) are on.")
     sleep_ms(20)
     if ticks == 0 { log("warn", ROSE_RED, "The timer isn't ticking.") }
+    if rtc_init() {
+        date_from_unix(unix_now())
+        log(" ok ", ROSE_GREEN, "Clock: {date.year}-{two(date.month)}-{two(date.day)} {two(date.hour)}:{two(date.minute)} UTC, from the PC's clock.")
+    } else {
+        log("warn", ROSE_RED, "The PC's clock gave no sensible date; time counts from 1970.")
+    }
+    vm_init()
+    user_init()
+    let installed = programs_install()
+    log(" ok ", ROSE_GREEN, "Programs run in Ring 3, each in its own address space; {installed} are in /bin.")
+    log(" ok ", ROSE_GREEN, fpu_avx ? "Floating point: SSE and AVX, kept per task." : "Floating point: SSE, kept per task (this CPU has no AVX).")
     print("")
     print("Welcome to the RBI Kernel {VERSION}. Type help to see what you can do.")
     prompt()

@@ -1,0 +1,75 @@
+// Runs on Linux: turning the clock chip's bytes into a date, and dates into seconds since 1970 and back.
+import "../../kernel/os.rbis"
+
+let raw = reserve(8)
+
+fn show(unix) {
+    date_from_unix(unix)
+    puts("{date.year}-")
+    puts(two(date.month))
+    puts("-")
+    puts(two(date.day))
+    puts(" ")
+    puts(two(date.hour))
+    puts(":")
+    puts(two(date.minute))
+    puts(":")
+    print(two(date.second))
+    return 0
+}
+
+fn set(second, minute, hour, day, month, year) {
+    let r = raw as *mut u8
+    r[0] = second
+    r[1] = minute
+    r[2] = hour
+    r[3] = day
+    r[4] = month
+    r[5] = year
+    return r
+}
+
+@entry
+fn main() {
+    print("1970-01-01 00:00:00 is", unix_from_date(1970, 1, 1, 0, 0, 0))
+    print("2000-03-01 00:00:00 is", unix_from_date(2000, 3, 1, 0, 0, 0), "(951868800)")
+    print("2024-02-29 23:59:59 is", unix_from_date(2024, 2, 29, 23, 59, 59), "(1709251199: a leap day)")
+    print("2026-12-29 18:30:00 is", unix_from_date(2026, 12, 29, 18, 30, 0), "(1798569000)")
+    print("2099-12-31 23:59:59 is", unix_from_date(2099, 12, 31, 23, 59, 59), "(4102444799)")
+    puts("and back: ")
+    show(0)
+    puts("          ")
+    show(951868800)
+    puts("          ")
+    show(1709251199)
+    puts("          ")
+    show(1709251200)
+    puts("          ")
+    show(1798569000)
+    puts("          ")
+    show(4102444799)
+    var wrong = 0
+    var t = 946684800                       // 2000-01-01: every 100,003 seconds for about 95 years
+    while t < 3950000000 {
+        date_from_unix(t)
+        wrong += 1 if unix_from_date(date.year, date.month, date.day, date.hour, date.minute, date.second) != t
+        t += 100003
+    }
+    print("there and back for 30,000 moments between 2000 and 2095: wrong", wrong)
+
+    print("the chip's digits (BCD) 0x59 0x26:", bcd_to_binary(0x59), bcd_to_binary(0x26))
+    puts("BCD, 24-hour 18:30:00 on 29/12/26: ")
+    show(rtc_decode(set(0x00, 0x30, 0x18, 0x29, 0x12, 0x26), 2))
+    puts("binary, 24-hour, the same moment:  ")
+    show(rtc_decode(set(0, 30, 18, 29, 12, 26), 6))
+    puts("BCD, 12-hour, 6:30 pm:             ")
+    show(rtc_decode(set(0x00, 0x30, 0x86, 0x29, 0x12, 0x26), 0))
+    puts("BCD, 12-hour, 12:30 am:            ")
+    show(rtc_decode(set(0x00, 0x30, 0x12, 0x29, 0x12, 0x26), 0))
+    print("month 13:", rtc_decode(set(0, 0, 0, 1, 0x13, 0x26), 2), "; day 0:", rtc_decode(set(0, 0, 0, 0, 1, 0x26), 2), "; hour 25:", rtc_decode(set(0, 0, 0x25, 1, 1, 0x26), 2))
+    clock.boot_unix = 1798569000
+    ticks = 4250
+    print("42.5 seconds after starting at 18:30:00, now is", unix_now() - 1798569000, "seconds on")
+    print("in one string: {date.year}-{two(12)}-{two(29)} {two(7)}:{two(5)}")
+    return 0
+}

@@ -1,0 +1,15 @@
+// user/hello.rbis: a program for the RBI Kernel, written in RBIScript. (BSD-2-Clause)
+// Built with `rbis build --target linux`: an ordinary static Linux program. The RBI Kernel runs it in Ring 3, in
+// its own address space, and answers the Linux system calls it makes (write and exit).
+
+fn fib(n) {
+    return n if n < 2
+    return fib(n - 1) + fib(n - 2)
+}
+
+@entry
+fn main() {
+    print("Hello from Ring 3! This program runs outside the kernel.")
+    print("It worked out fib(20) = {fib(20)} with its own stack, in its own address space.")
+    return 0
+}

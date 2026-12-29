@@ -58,7 +58,18 @@ What it does today:
 - **Memory**: a bitmap physical memory manager over Limine's memory map, with 4 KiB pages, and a kernel heap (`kmalloc`, `kfree`, `krealloc`) that catches double frees, checked by a self-test at every boot.
 - **Files**: a filesystem in memory under `/` (`/etc`, `/home`, `/tmp`), with folders, files up to 1 MiB, and paths
   that work as on Linux and FreeBSD (`/`, `.`, `..`). Nothing is saved to a disk yet: it starts again at each boot.
-- **Shell**: `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo` (with `>` and `>>`), `ls`, `cd`, `pwd`, `cat`,
+- **Programs**: code outside the kernel, in Ring 3, each in its own address space (4-level page tables), asking
+  the kernel through the `syscall` instruction. System calls use Linux's numbers, so a static Linux program runs
+  unchanged as far as the calls it makes are there: `/bin/hello` (RBIScript), `/bin/chello` (C, built by gcc)
+  and `/bin/crash`, which breaks the rules and is stopped while the kernel carries on.
+- **Tasks**: up to 16 programs at once. The timer shares the CPU between them; `fork`, `execve`, `wait4`, pipes
+  and `dup2` let programs start each other and pass data along. `/bin/tasks` tries all of it.
+- **A C library**: ordinary C programs linked against musl run unchanged (`printf`, `malloc`, `fopen`, `fork`),
+  at fixed addresses or as static position-independent programs. Each task keeps its own floating point
+  registers (SSE, and AVX where the CPU has it).
+- **Userland**: `sh`, a shell that is itself a program in Ring 3, with `hello | wc`, `> FILE` and `< FILE`; and
+  `ls`, `cat`, `wc` and `echo`.
+- **Shell**: `run FILE`, `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo` (with `>` and `>>`), `ls`, `cd`, `pwd`, `cat`,
   `write`, `mkdir`, `touch`, `rm`, `layout uk|us`, `clear`, `reboot`. The prompt shows the folder you are in.
 
 ### Try it
@@ -118,17 +129,25 @@ booting it on BIOS and UEFI.
 | `kernel/font8x8.rbis` | the 8x8 font, ASCII plus £ and ¬ |
 | `kernel/interrupts.rbis` | the `@interrupt` handler and kernel panics |
 | `kernel/pic.rbis`, `kernel/pit.rbis` | the interrupt controllers and the 100 Hz timer |
+| `kernel/rtc.rbis` | the real date and time, from the PC's clock |
 | `kernel/keyboard.rbis`, `kernel/keymap.rbis` | the PS/2 keyboard and UK/US layouts |
 | `kernel/pmm.rbis` | the physical memory manager |
 | `kernel/heap.rbis` | the kernel heap: `kmalloc`, `kfree`, `krealloc` |
 | `kernel/fs.rbis` | the in-memory filesystem: folders, files and paths |
+| `kernel/gdt.rbis` | the segment table with Ring 3's segments, and the TSS |
+| `kernel/vm.rbis` | page tables: an address space per program |
+| `kernel/elf.rbis` | loads a program file (static ELF64) |
+| `kernel/proc.rbis` | the `syscall` entry, stepping into Ring 3 and out again |
+| `kernel/task.rbis` | tasks, the scheduler, pipes and the terminal |
+| `kernel/syscall.rbis` | the system calls, with Linux's numbers |
 | `kernel/shell.rbis` | the `rbi>` prompt and its commands |
+| `user/` | the programs put in `/bin`: `hello.rbis`, `chello.c`, `crash.rbis`, `tasks.c`, `sh.c`, `ls.c`, `cat.c`, `wc.c`, `echo.c` (and `rbi.h`, which they share) |
 
 ### What's next
 
 The kernel is being built into its own ecosystem, a step at a time, each proven in QEMU before the next:
-programs outside the kernel (Ring 3, paging, `syscall`), system calls that match Linux's numbers so static Linux
-programs run unchanged, a scheduler with `fork` and `exec`, programs loaded from the boot disk, then a desktop of
+programs outside the kernel with Linux's system call numbers (0.3), several tasks at once (0.4), and a Ring 3 shell
+and C library support (0.5) are in; next come programs loaded from the boot disk, a dynamic loader, then a desktop of
 its own (mouse, windows, taskbar, Start menu), and disks, USB and networking. The full list, in order, is in the
 [Roadmap](https://github.com/Edx-X11/RBI-OS-/wiki/Roadmap).
 
