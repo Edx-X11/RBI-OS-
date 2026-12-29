@@ -1,0 +1,73 @@
+// kernel/gdt.rbis: the kernel's own segment table (GDT) and task state segment (TSS). (BSD-2-Clause)
+//
+// In 64-bit mode segments no longer move memory around, but the CPU still reads them to know which ring code runs
+// in. Limine hands over a table with kernel segments only, so the kernel loads its own: the kernel's two stay in
+// Limine's slots (0x28 and 0x30, so nothing running has to change), and Ring 3 gets a data and a code segment. The
+// TSS tells the CPU which stack to move to when an interrupt arrives while a program is running in Ring 3.
+
+const SEL_KERNEL_CODE = 0x28
+const SEL_KERNEL_DATA = 0x30
+const SEL_USER_DATA = 0x3B        // 0x38, asked for from Ring 3
+const SEL_USER_CODE = 0x43        // 0x40, asked for from Ring 3
+const SEL_TSS = 0x48
+
+const GDT_KERNEL_CODE = 0x00AF9B000000FFFF   // present, ring 0, code, 64-bit
+const GDT_KERNEL_DATA = 0x00CF93000000FFFF   // present, ring 0, data
+const GDT_USER_DATA = 0x00CFF3000000FFFF     // present, ring 3, data
+const GDT_USER_CODE = 0x00AFFB000000FFFF     // present, ring 3, code, 64-bit
+const GDT_SLOTS = 11                         // 0x00 to 0x50; the TSS takes two
+const TSS_SIZE = 104
+const INTERRUPT_STACK_SIZE = 16384
+
+layout Tss packed {
+    reserved0: u32
+    rsp0: u64         // the stack for interrupts and exceptions that arrive in Ring 3
+    rsp1: u64
+    rsp2: u64
+    reserved1: u64
+    ist: u64[7]
+    reserved2: u64
+    reserved3: u16
+    io_map: u16       // past the end: no I/O ports for Ring 3
+}
+
+let gdt_table = reserve(8 * 11)
+let gdt_pointer = reserve(16)
+let tss_block = reserve(104)
+let interrupt_stack = reserve(16384)
+
+// Fills a segment table; `tss_at` is where the TSS lives. Kept apart from gdt_init so the tests can read it.
+fn gdt_fill(table: *mut u64, tss_at) {
+    for i in 0..<GDT_SLOTS { table[i] = 0 }
+    table[5] = GDT_KERNEL_CODE
+    table[6] = GDT_KERNEL_DATA
+    table[7] = GDT_USER_DATA
+    table[8] = GDT_USER_CODE
+    // A 64-bit TSS descriptor is 16 bytes: limit, the address in three pieces, type 9 (an available TSS), present.
+    let limit = TSS_SIZE - 1
+    table[9] = limit | ((tss_at & 0xFFFFFF) << 16) | (0x89 << 40) | (((tss_at >> 24) & 0xFF) << 56)
+    table[10] = (tss_at >> 32) & 0xFFFFFFFF
+    return 0
+}
+
+// The stack the CPU switches to when Ring 3 is interrupted.
+fn tss_set_kernel_stack(top) {
+    (tss_block as *mut Tss).rsp0 = top
+    return 0
+}
+
+fn gdt_init() {
+    let t = tss_block as *mut Tss
+    memset(tss_block, 0, TSS_SIZE)
+    t.io_map = TSS_SIZE
+    tss_set_kernel_stack((interrupt_stack as u64) + INTERRUPT_STACK_SIZE)
+    gdt_fill(gdt_table as *mut u64, tss_block as u64)
+    let p = gdt_pointer as *mut TablePointer
+    p.limit = GDT_SLOTS * 8 - 1
+    p.base = gdt_table as u64
+    lgdt(gdt_pointer)
+    // The code segment is already 0x28. Load the data segments again from the new table (mov ss/ds/es, ax), then
+    // point the task register at the TSS.
+    asm!("mov rax, 0x30; .byte 0x8e, 0xd0; .byte 0x8e, 0xd8; .byte 0x8e, 0xc0; mov rax, 0x48; ltr ax")
+    return 0
+}

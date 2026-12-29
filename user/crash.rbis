@@ -1,0 +1,12 @@
+// user/crash.rbis: a program that breaks the rules on purpose, to show the kernel survives it. (BSD-2-Clause)
+// It writes to address 16, which no program has. The CPU stops it and tells the kernel, which ends the program
+// and goes back to the shell.
+
+@entry
+fn main() {
+    print("About to write to address 16, which isn't mine...")
+    let nowhere = 16 as *mut u64
+    *nowhere = 1
+    print("This line never prints.")
+    return 0
+}

@@ -1,0 +1,518 @@
+// kernel/syscall.rbis: what a program can ask the kernel for. (BSD-2-Clause)
+//
+// The numbers, arguments and error codes are the ones Linux uses on x86-64 (they are a documented interface, and
+// every static Linux program is written against them), so a program built for Linux can run here unchanged, as
+// far as the calls it makes are in this file. The code is the RBI Kernel's own.
+//
+// A call arrives with its number in rax and arguments in rdi, rsi, rdx, r10, r8, r9. The answer goes back in rax:
+// 0 or more for success, a negative error number for failure. A program's pointers are never trusted: its memory
+// is only reached through vm_copy_in and vm_copy_out, which check its page tables.
+
+const EPERM = 1
+const ENOENT = 2
+const EBADF = 9
+const ENOMEM = 12
+const EFAULT = 14
+const EBUSY = 16
+const EEXIST = 17
+const ENOTDIR = 20
+const EISDIR = 21
+const EINVAL = 22
+const EMFILE = 24
+const ENOTTY = 25
+const ENOSPC = 28
+const ESPIPE = 29
+const ENAMETOOLONG = 36
+const ENOSYS = 38
+const ENOTEMPTY = 39
+
+const O_WRONLY = 1
+const O_RDWR = 2
+const O_CREAT = 0x40
+const O_EXCL = 0x80
+const O_TRUNC = 0x200
+const O_APPEND = 0x400
+const O_DIRECTORY = 0x10000
+
+let call_buf = reserve(4096)
+let call_path = reserve(256)
+let call_small = reserve(512)
+
+// The Linux error number for what the filesystem last said.
+fn fs_errno() {
+    return match fs.err {
+        FS_ENOENT => 0 - ENOENT,
+        FS_EEXIST => 0 - EEXIST,
+        FS_ENOTDIR => 0 - ENOTDIR,
+        FS_EISDIR => 0 - EISDIR,
+        FS_ENOTEMPTY => 0 - ENOTEMPTY,
+        FS_ENAME => 0 - ENAMETOOLONG,
+        FS_ENOMEM => 0 - ENOSPC,
+        FS_EBUSY => 0 - EBUSY,
+        _ => 0 - EINVAL
+    }
+}
+
+// Copies a path out of the program into call_path. 0, or a negative error.
+fn call_get_path(user_path) {
+    let n = vm_copy_string(proc.space, call_path, user_path, FS_PATH_MAX + 1)
+    if n < 0 {
+        return vm_reach(proc.space, user_path, false) == 0 ? 0 - EFAULT : 0 - ENAMETOOLONG
+    }
+    return n == 0 ? 0 - ENOENT : 0
+}
+
+// --- the terminal ------------------------------------------------------------------------------------------------
+
+// Waits for a typed line (with echo and Backspace), as a terminal does before a program sees any of it.
+// Ctrl+D on an empty line is the end of input.
+fn call_read_line() {
+    let line = line_in as *mut u8
+    var len = 0
+    sti()
+    loop {
+        if kbd_break { break }
+        let key = read_key()
+        if key == 4 and len == 0 { break }
+        if key == 10 {
+            line[len] = 10
+            len += 1
+            print("")
+            break
+        }
+        if key == 8 {
+            if len > 0 {
+                len -= 1
+                putc(8)
+                putc(32)
+                putc(8)
+            }
+            continue
+        }
+        continue if key < 32 or key > 126 or len >= 254
+        line[len] = key
+        len += 1
+        putc(key)
+    }
+    cli()
+    proc.line_len = len
+    proc.line_pos = 0
+    return len
+}
+
+fn call_read_terminal(buf, count) {
+    if proc.line_pos >= proc.line_len {
+        call_read_line()
+        if kbd_break { proc_stop() }
+    }
+    var n = proc.line_len - proc.line_pos
+    if n > count { n = count }
+    return 0 if n == 0
+    return 0 - EFAULT unless vm_copy_out(proc.space, buf, (line_in as *mut u8) + proc.line_pos, n, false)
+    proc.line_pos += n
+    return n
+}
+
+fn call_write_terminal(buf, count) {
+    var done = 0
+    while done < count {
+        var n = count - done
+        if n > 4096 { n = 4096 }
+        if !vm_copy_in(proc.space, call_buf, buf + done, n) {
+            return done > 0 ? done : 0 - EFAULT
+        }
+        let bytes = call_buf as *mut u8
+        for i in 0..<n { putc(bytes[i]) }
+        done += n
+    }
+    return count
+}
+
+// --- files -------------------------------------------------------------------------------------------------------
+
+fn call_open(user_path, flags) {
+    let bad = call_get_path(user_path)
+    return bad if bad < 0
+    var node = fs_resolve(call_path)
+    if node == 0 {
+        return fs_errno() if (flags & O_CREAT) == 0
+        node = fs_create(call_path, FS_FILE)
+        return fs_errno() if node == 0
+    } else if (flags & O_CREAT) != 0 and (flags & O_EXCL) != 0 {
+        return 0 - EEXIST
+    }
+    let n = node as *mut FsNode
+    let writing = (flags & (O_WRONLY | O_RDWR)) != 0
+    return 0 - EISDIR if n.kind == FS_DIR and writing
+    return 0 - ENOTDIR if n.kind != FS_DIR and (flags & O_DIRECTORY) != 0
+    for fd in 3..<(3 + MAX_FILES) {
+        let f = file_slot(fd) as *mut OpenFile
+        continue if f.node != 0
+        if writing and (flags & O_TRUNC) != 0 and n.kind == FS_FILE { fs_write(node, call_buf, 0, false) }
+        f.node = node
+        f.offset = 0
+        f.flags = flags
+        return fd
+    }
+    return 0 - EMFILE
+}
+
+fn call_open_file(fd) {
+    let at = file_slot(fd)
+    return 0 if at == 0
+    return 0 if (at as *mut OpenFile).node == 0
+    return at
+}
+
+fn call_close(fd) {
+    return 0 if fd >= 0 and fd <= 2
+    let at = call_open_file(fd)
+    return 0 - EBADF if at == 0
+    (at as *mut OpenFile).node = 0
+    return 0
+}
+
+fn call_read(fd, buf, count) {
+    return 0 - EINVAL if count < 0
+    return call_read_terminal(buf, count) if fd == 0
+    let at = call_open_file(fd)
+    return 0 - EBADF if at == 0
+    let f = at as *mut OpenFile
+    let n = f.node as *mut FsNode
+    return 0 - EISDIR if n.kind != FS_FILE
+    var left = n.size - f.offset
+    return 0 if left <= 0
+    if left > count { left = count }
+    return 0 - EFAULT unless vm_copy_out(proc.space, buf, (n.data + f.offset) as *mut u8, left, false)
+    f.offset += left
+    return left
+}
+
+fn call_write(fd, buf, count) {
+    return 0 - EINVAL if count < 0
+    return call_write_terminal(buf, count) if fd == 1 or fd == 2
+    let at = call_open_file(fd)
+    return 0 - EBADF if at == 0
+    let f = at as *mut OpenFile
+    return 0 - EBADF if (f.flags & (O_WRONLY | O_RDWR)) == 0
+    let n = f.node as *mut FsNode
+    var done = 0
+    while done < count {
+        var chunk = count - done
+        if chunk > 4096 { chunk = 4096 }
+        return (done > 0 ? done : 0 - EFAULT) unless vm_copy_in(proc.space, call_buf, buf + done, chunk)
+        if (f.flags & O_APPEND) != 0 or f.offset > n.size { f.offset = n.size }
+        // Bytes that land on what the file already holds replace it; the rest go on the end.
+        var over = n.size - f.offset
+        if over > chunk { over = chunk }
+        if over > 0 { memcpy((n.data + f.offset) as *mut u8, call_buf, over) }
+        if chunk > over {
+            if fs_write(f.node, (call_buf as *mut u8) + over, chunk - over, true) < 0 {
+                return done > 0 ? done : fs_errno()
+            }
+        }
+        f.offset += chunk
+        done += chunk
+    }
+    return count
+}
+
+// writev: several buffers in one call, which C libraries use for printf.
+fn call_writev(fd, iov, count) {
+    return 0 - EINVAL if count < 0 or count > 1024
+    var total = 0
+    for i in 0..<count {
+        return 0 - EFAULT unless vm_copy_in(proc.space, call_small, iov + i * 16, 16)
+        let pair = call_small as *mut u64
+        let base = pair[0]
+        let len = pair[1]
+        continue if len == 0
+        let n = call_write(fd, base, len)
+        return (total > 0 ? total : n) if n < 0
+        total += n
+        break if n < len
+    }
+    return total
+}
+
+fn call_lseek(fd, offset, whence) {
+    return 0 - ESPIPE if fd >= 0 and fd <= 2
+    let at = call_open_file(fd)
+    return 0 - EBADF if at == 0
+    let f = at as *mut OpenFile
+    let n = f.node as *mut FsNode
+    var to = match whence {
+        0 => offset,
+        1 => f.offset + offset,
+        2 => n.size + offset,
+        _ => -1
+    }
+    return 0 - EINVAL if to < 0 or whence > 2
+    f.offset = to
+    return to
+}
+
+// Fills in Linux's `struct stat` (144 bytes): what kind of thing it is and how big.
+fn call_stat_out(node, terminal, user_stat) {
+    let st = call_small as *mut u64
+    memset(call_small, 0, 144)
+    var mode = 0x2190                           // a character device, rw--w----
+    var size = 0
+    if !terminal {
+        let n = node as *mut FsNode
+        mode = n.kind == FS_DIR ? 0x41ED : 0x81A4   // a folder rwxr-xr-x, or a file rw-r--r--
+        size = n.size
+        st[1] = node                            // st_ino: any number that's the file's own
+    }
+    st[2] = 1                                   // st_nlink
+    st[3] = mode                                // st_mode (the low 32 bits of this word)
+    st[6] = size                                // st_size
+    st[7] = 4096                                // st_blksize
+    st[8] = (size + 511) / 512                  // st_blocks
+    return 0 - EFAULT unless vm_copy_out(proc.space, user_stat, call_small, 144, false)
+    return 0
+}
+
+fn call_fstat(fd, user_stat) {
+    return call_stat_out(0, true, user_stat) if fd >= 0 and fd <= 2
+    let at = call_open_file(fd)
+    return 0 - EBADF if at == 0
+    return call_stat_out((at as *mut OpenFile).node, false, user_stat)
+}
+
+fn call_stat(user_path, user_stat) {
+    let bad = call_get_path(user_path)
+    return bad if bad < 0
+    let node = fs_resolve(call_path)
+    return fs_errno() if node == 0
+    return call_stat_out(node, false, user_stat)
+}
+
+fn call_getcwd(buf, size) {
+    let n = fs_path(fs.cwd, call_path, 256)
+    let len = str_len(call_path) + 1
+    return 0 - 34 if len > size                 // ERANGE
+    return 0 - EFAULT unless vm_copy_out(proc.space, buf, call_path, len, false)
+    return len
+}
+
+fn call_path_call(number, user_path) {
+    let bad = call_get_path(user_path)
+    return bad if bad < 0
+    let ok = match number {
+        80 => fs_chdir(call_path),
+        83 => fs_create(call_path, FS_DIR) != 0,
+        _ => fs_remove(call_path)
+    }
+    return ok ? 0 : fs_errno()
+}
+
+// --- memory ------------------------------------------------------------------------------------------------------
+
+// brk: moves the end of the heap. Always answers with where the end is now, as Linux does.
+fn call_brk(want) {
+    return proc.heap_end if want < proc.heap_start or want > proc.heap_start + USER_HEAP_MAX
+    let old_top = (proc.heap_end + 4095) & ~4095
+    let new_top = (want + 4095) & ~4095
+    var page = old_top
+    while page < new_top {
+        if !vm_give_page(proc.space, page, PTE_WRITE | vm.nx) {
+            while page > old_top {              // out of memory: give back what this call took
+                page -= PAGE_SIZE
+                vm_take_page(proc.space, page)
+            }
+            return proc.heap_end
+        }
+        page += PAGE_SIZE
+    }
+    page = new_top
+    while page < old_top {
+        vm_take_page(proc.space, page)
+        invlpg(page) unless target_is_linux()
+        page += PAGE_SIZE
+    }
+    proc.heap_end = want
+    return want
+}
+
+// mmap: fresh zeroed memory. Only the anonymous, private kind (what malloc asks for); mapping files comes later.
+fn call_mmap(want, length, prot, flags, fd) {
+    return 0 - EINVAL if length <= 0 or length > USER_HEAP_MAX
+    return 0 - ENOSYS if (flags & 0x20) == 0          // MAP_ANONYMOUS
+    let pages = (length + 4095) / PAGE_SIZE
+    var start = proc.mmap_next
+    let fixed = (flags & 0x10) != 0                   // MAP_FIXED
+    if fixed {
+        return 0 - EINVAL if (want & 4095) != 0 or !vm_is_user(want) or !vm_is_user(want + pages * PAGE_SIZE)
+        start = want
+    }
+    var page_flags = 0
+    if (prot & 2) != 0 { page_flags = page_flags | PTE_WRITE }
+    if (prot & 4) == 0 { page_flags = page_flags | vm.nx }
+    for i in 0..<pages {
+        let page = start + i * PAGE_SIZE
+        if fixed and vm_take_page(proc.space, page) { invlpg(page) unless target_is_linux() }
+        if !vm_give_page(proc.space, page, page_flags) {
+            for back in 0..<i { vm_take_page(proc.space, start + back * PAGE_SIZE) }
+            return 0 - ENOMEM
+        }
+    }
+    if !fixed { proc.mmap_next = start + (pages + 1) * PAGE_SIZE }   // a gap after each, so overruns fault
+    return start
+}
+
+fn call_munmap(start, length) {
+    return 0 - EINVAL if (start & 4095) != 0 or length <= 0 or !vm_is_user(start)
+    let pages = (length + 4095) / PAGE_SIZE
+    return 0 - EINVAL unless pages <= USER_HEAP_MAX / PAGE_SIZE and vm_is_user(start + pages * PAGE_SIZE)
+    for i in 0..<pages {
+        let page = start + i * PAGE_SIZE
+        if vm_take_page(proc.space, page) { invlpg(page) unless target_is_linux() }
+    }
+    return 0
+}
+
+// --- about the system ----------------------------------------------------------------------------------------
+
+fn call_uname(user_buf) {
+    memset(call_small, 0, 390)                   // six names of 65 bytes
+    let b = call_small as *mut u8
+    memcpy(b, "RBI", 4)
+    memcpy(b + 65, "rbi", 4)
+    memcpy(b + 130, VERSION, str_len(VERSION) + 1)
+    memcpy(b + 195, "RBI Kernel", 11)
+    memcpy(b + 260, "x86_64", 7)
+    return 0 - EFAULT unless vm_copy_out(proc.space, user_buf, call_small, 390, false)
+    return 0
+}
+
+fn call_arch_prctl(code, value) {
+    if code == 0x1002 {                         // ARCH_SET_FS: where the program keeps its thread's own data
+        return 0 - EPERM unless value == 0 or vm_is_user(value)
+        wrmsr(MSR_FS_BASE, value) unless target_is_linux()
+        return 0
+    }
+    return 0 - EINVAL
+}
+
+fn call_clock_gettime(user_time) {
+    let t = call_small as *mut u64
+    t[0] = ticks / TICKS_PER_SECOND                                     // seconds since boot
+    t[1] = (ticks % TICKS_PER_SECOND) * (1000000000 / TICKS_PER_SECOND)
+    return 0 - EFAULT unless vm_copy_out(proc.space, user_time, call_small, 16, false)
+    return 0
+}
+
+fn call_nanosleep(user_time) {
+    return 0 - EFAULT unless vm_copy_in(proc.space, call_small, user_time, 16)
+    let t = call_small as *mut u64
+    return 0 - EINVAL if t[0] < 0 or t[0] > 86400 or t[1] < 0 or t[1] >= 1000000000
+    let until = ticks + t[0] * TICKS_PER_SECOND + (t[1] + 9999999) / 10000000
+    sti()
+    while ticks < until and !kbd_break { asm!("hlt") }
+    cli()
+    if kbd_break { proc_stop() }
+    return 0
+}
+
+fn call_getrandom(buf, count) {
+    return 0 - EINVAL if count < 0
+    var n = count > 256 ? 256 : count
+    let b = call_small as *mut u8
+    var r = 0
+    for i in 0..<n {
+        if i % 8 == 0 { r = random_next() }
+        b[i] = (r >> ((i % 8) * 8)) & 0xFF
+    }
+    return 0 - EFAULT unless vm_copy_out(proc.space, buf, call_small, n, false)
+    return n
+}
+
+fn call_ioctl(fd, request, arg) {
+    return 0 - EBADF if fd > 2 and call_open_file(fd) == 0
+    return 0 - ENOTTY if fd < 0 or fd > 2
+    if request == 0x5401 {                      // TCGETS: "is this a terminal?" Yes; the settings are all zero
+        memset(call_small, 0, 60)
+        return 0 - EFAULT unless vm_copy_out(proc.space, arg, call_small, 60, false)
+        return 0
+    }
+    if request == 0x5413 {                      // TIOCGWINSZ: rows and columns
+        let w = call_small as *mut u16
+        w[0] = 25
+        w[1] = 80
+        w[2] = 0
+        w[3] = 0
+        return 0 - EFAULT unless vm_copy_out(proc.space, arg, call_small, 8, false)
+        return 0
+    }
+    return 0 - ENOTTY
+}
+
+fn call_exit(code) {
+    proc.exit_code = code & 0xFF
+    user_leave(user_saved_rsp, PROC_EXITED)
+    return 0
+}
+
+// A call this kernel hasn't got. The first few are named on the screen so it's plain what a program is missing.
+fn call_unknown(number) {
+    proc.unknown += 1
+    if proc.unknown <= 4 {
+        set_fg(ROSE_MUTED)
+        print("[kernel] this program asked for system call {number}, which the RBI Kernel hasn't got yet.")
+        set_fg(ROSE_TEXT)
+    }
+    return 0 - ENOSYS
+}
+
+// Every system call comes through here, with the program's registers in `frame`.
+fn syscall_dispatch(frame: *InterruptFrame) {
+    let a = frame.rdi
+    let b = frame.rsi
+    let c = frame.rdx
+    let number = frame.rax
+    proc.calls += 1
+    frame.rax = match number {
+        0 => call_read(a, b, c),
+        1 => call_write(a, b, c),
+        2 => call_open(a, b),
+        3 => call_close(a),
+        4 => call_stat(a, b),
+        5 => call_fstat(a, b),
+        6 => call_stat(a, b),                    // lstat: there are no links yet
+        8 => call_lseek(a, b, c),
+        9 => call_mmap(a, b, c, frame.r10, frame.r8),
+        10 => 0,                                // mprotect: accepted, not yet enforced
+        11 => call_munmap(a, b),
+        12 => call_brk(a),
+        13 => 0,                                // rt_sigaction, rt_sigprocmask: accepted; no signals yet
+        14 => 0,
+        16 => call_ioctl(a, b, c),
+        20 => call_writev(a, b, c),
+        28 => 0,                                // madvise: advice, free to ignore
+        35 => call_nanosleep(a),
+        39 => 1,                                // getpid: the one program
+        60 => call_exit(a),
+        63 => call_uname(a),
+        79 => call_getcwd(a, b),
+        80 => call_path_call(80, a),             // chdir
+        83 => call_path_call(83, a),             // mkdir
+        84 => call_path_call(84, a),             // rmdir
+        87 => call_path_call(87, a),             // unlink
+        102 => 0,                               // getuid, getgid, geteuid, getegid: one user so far
+        104 => 0,
+        107 => 0,
+        108 => 0,
+        131 => 0,                               // sigaltstack
+        158 => call_arch_prctl(a, b),
+        186 => 1,                               // gettid
+        218 => 1,                               // set_tid_address
+        228 => call_clock_gettime(b),
+        231 => call_exit(a),                     // exit_group
+        257 => a == -100 ? call_open(b, c) : 0 - ENOSYS,     // openat, from the current folder only
+        318 => call_getrandom(a, b),
+        _ => call_unknown(number)
+    }
+    if kbd_break { proc_stop() }
+    return 0
+}

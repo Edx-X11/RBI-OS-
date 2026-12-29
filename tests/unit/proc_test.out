@@ -1,0 +1,43 @@
+every program on board went into /bin: true and /bin/hello is a file: true
+hello: no error
+  starts inside its own memory: true at or above 4 MiB: true
+text file: it isn't a program (no ELF header)
+ten bytes: the file is cut short
+32-bit: it isn't a 64-bit program
+for ARM: it's for another kind of processor
+position-independent: it isn't a fixed-address program (position-independent ones can't run yet)
+a segment in the kernel's half: it asks for memory a program can't have
+a segment at page 1: it asks for memory a program can't have
+a segment bigger than the file: the file is cut short
+a segment list past the end: the file is cut short
+nothing was loaded for any of those: free pages true
+loaded: true stack pointer a multiple of 16: true inside the stack: true
+argc 4 then true true true true then the end: 0 0
+argv: /bin/hello one two three
+its first instructions are in place: true its code is read-only: true
+stack: writable true bottom page too true below it nothing 0
+it has its program and a 64-page stack: true tables: 7
+write to the screen: Hello through write()
+22
+write from memory it hasn't got: -14 from the kernel's: -14 to a closed file: -9
+open for writing: 3 write: 11 6 seek to 0: 0 overwrite: 3 close: 0 again: -9
+read back 17 bytes: SECst line
+SECOND
+at the end: 0 write to a read-only one: -9 seek from the end: 11 3
+fstat: 0 size 17 mode 33188 of the screen: 0 8592
+open a missing file: -2 create under a missing folder: -2 a path at address 0: -14
+open a folder to write: -21 to read: 3 chdir: 0 getcwd: 5
+mkdir: 0 again: -17 rmdir: 0 openat here: -2 is /tmp/made gone: true
+files open at once: 15 then: -24
+heap starts just past the program: true grow: 10000 usable: true page after: 0
+shrink: 100 the freed page: 0 a silly request: 100
+mmap: true writable: true next one leaves a gap: 16384 read-only: 0
+munmap: 0 gone: 0 munmap of the kernel: -22
+mmap of 1 TiB: -22 uname: 0
+  RBI on x86_64 getpid 1 set fs: 0 to a kernel address: -1
+getrandom: 16 is this a terminal: 0 is a file: -25 writev of nothing: 0
+a call that isn't here: [kernel] this program asked for system call 9999, which the RBI Kernel hasn't got yet.
+-38 calls made: 66 unknown: 1
+unloaded: pages 0 tables 0
+with 40 pages left, loading fails cleanly: 0 there isn't enough memory and gives every page back: true
+can't run programs in a unit test: 0 programs can't be started here

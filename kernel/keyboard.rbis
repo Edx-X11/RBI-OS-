@@ -6,6 +6,8 @@ const KBD_STATUS = 0x64
 let kbd_ring = reserve(256)
 var kbd_head = 0      // moved by the interrupt
 var kbd_tail = 0      // moved by the reader
+var kbd_ctrl = false  // a Ctrl key is held
+var kbd_break = false // Ctrl+C was pressed: the running program should stop
 
 fn keyboard_init() {
     while (inb(KBD_STATUS) & 1) != 0 { inb(KBD_DATA) }   // drop anything left over from the firmware
@@ -17,6 +19,12 @@ fn keyboard_init() {
 fn keyboard_irq() {
     return 0 if (inb(KBD_STATUS) & 1) == 0
     let sc = inb(KBD_DATA)
+    if sc == 0x1D { kbd_ctrl = true }
+    if sc == 0x9D { kbd_ctrl = false }
+    if kbd_ctrl and sc == 0x2E {      // Ctrl+C
+        kbd_break = true
+        return 0
+    }
     let next = (kbd_head + 1) % 256
     if next != kbd_tail {         // when full, drop the key rather than overwrite unread ones
         kbd_ring[kbd_head] = sc

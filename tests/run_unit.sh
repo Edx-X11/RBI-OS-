@@ -7,6 +7,7 @@ jar="$(cd "$(dirname "${1:-rbis.jar}")" && pwd)/$(basename "${1:-rbis.jar}")"
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+python3 "$here/../tools/embed-programs.py" "java -jar $jar" > /dev/null   # kernel/programs.rbis, which os.rbis imports
 failed=0
 for t in "$here"/unit/*_test.rbis; do
   name="$(basename "$t" .rbis)"
