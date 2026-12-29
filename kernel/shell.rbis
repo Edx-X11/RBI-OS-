@@ -80,6 +80,7 @@ fn shell_run(line: string) {
         "mem" => cmd_mem(),
         "uptime" => cmd_uptime(),
         "date" => cmd_date(),
+        "desktop" => cmd_desktop(),
         "cpuinfo" => cmd_cpuinfo(),
         "echo" => cmd_echo(rest),
         "ls" => cmd_ls(rest),
@@ -112,6 +113,7 @@ fn cmd_help() {
     print("  mem          physical memory and the kernel heap")
     print("  uptime       time since boot")
     print("  date         the date and time (UTC, from the PC's clock)")
+    print("  desktop      the desktop: windows, a Start menu, a terminal and a file browser (needs a mouse)")
     print("  cpuinfo      the processor's maker and model")
     print("  echo TEXT    print TEXT back; echo TEXT > FILE writes it to a file, >> adds it to the end")
     print("  ls [PATH]    what a folder holds")
@@ -425,6 +427,12 @@ fn cmd_date() {
     puts(":")
     puts(two(date.second))
     print(clock.valid == 1 ? " UTC" : " UTC (the PC's clock couldn't be read: counting from 1970)")
+    return 0
+}
+
+// The desktop. Its Start menu has "Leave the desktop", which comes back here, and "Restart".
+fn cmd_desktop() {
+    if desktop_run() == 2 { cmd_reboot() }
     return 0
 }
 

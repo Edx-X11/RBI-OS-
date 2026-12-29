@@ -1,0 +1,596 @@
+// kernel/wm.rbis: the desktop. Windows you can drag, a taskbar with a Start menu and a clock, a terminal, a file
+// browser. (BSD-2-Clause)
+//
+// The layout is the familiar one from early-2000s desktops (a bar along the bottom, a Start button at its left,
+// title bars with a close button), drawn in E_DX Rose with artwork of its own.
+//
+// It is drawn by the kernel for now: three windows the kernel itself provides. Programs still talk through the
+// terminal. Letting programs open windows of their own needs a way for them to share memory with the screen, which
+// is a later step.
+
+const WIN_TERM = 0
+const WIN_FILES = 1
+const WIN_ABOUT = 2
+const WIN_COUNT = 3
+
+const TITLE_H = 28
+const TASKBAR_H = 40
+const START_W = 96
+const TASK_BUTTON_W = 150
+const MENU_W = 230
+const MENU_ITEM_H = 34
+const MENU_ITEMS = 5
+const FILE_ROW_H = 22
+const FILE_ROWS = 11
+
+const WALL_TOP = 0x3B1F47
+const WALL_BOTTOM = 0x18131D
+const TITLE_TOP = 0xF472B6
+const TITLE_BOTTOM = 0xB8437F
+const TITLE_IDLE_TOP = 0x5B4C66
+const TITLE_IDLE_BOTTOM = 0x3D3247
+const BAR_TOP = 0x45324F
+const BAR_BOTTOM = 0x261E2E
+const WIN_BODY = 0x18131D
+const WIN_EDGE = 0x0D0A10
+const PANEL = 0x261E2E
+const HILITE = 0x4A3757
+
+struct Win {
+    x: u64,
+    y: u64,
+    w: u64,
+    h: u64,
+    open: u64
+}
+
+struct Wm {
+    on: u64,            // 1 while the desktop is up
+    dirty: u64,         // 2: draw everything again; 1: only the terminal's text changed
+    quit: u64,
+    menu: u64,          // 1 while the Start menu is open
+    drag: u64,          // the window being dragged (WIN_COUNT: none)
+    drag_dx: u64,
+    drag_dy: u64,
+    buttons: u64,       // the mouse buttons last time
+    cursor_x: u64,      // where the pointer was last drawn
+    cursor_y: u64,
+    second: u64,        // the second the clock last showed
+    drawn_at: u64,      // the tick of the last draw
+    draws: u64
+}
+
+var wm = Wm { on: 0, dirty: 2, quit: 0, menu: 0, drag: 3, drag_dx: 0, drag_dy: 0, buttons: 0, cursor_x: 0, cursor_y: 0, second: 0, drawn_at: 0, draws: 0 }
+let wm_windows = reserve(40 * 3)        // Win.size * WIN_COUNT
+let wm_order = reserve(8)               // which window is drawn first ... last (the last is on top)
+let files_path = reserve(256)           // the folder the file browser shows
+let files_picked = reserve(32)          // the file last clicked in it
+let wm_text = reserve(128)
+
+fn win(i) { return ((wm_windows as u64) + i * Win.size) as *mut Win }
+
+fn win_title(i) -> *mut u8 {
+    return match i {
+        WIN_TERM => "Terminal" as *mut u8,
+        WIN_FILES => "Files" as *mut u8,
+        _ => "About RBI Kernel" as *mut u8
+    }
+}
+
+fn menu_label(i) -> *mut u8 {
+    return match i {
+        0 => "Terminal" as *mut u8,
+        1 => "Files" as *mut u8,
+        2 => "About RBI Kernel" as *mut u8,
+        3 => "Leave the desktop" as *mut u8,
+        _ => "Restart" as *mut u8
+    }
+}
+
+// A line for whoever is watching the serial port (the tests do): what the desktop just did. It doesn't go to
+// the terminal window.
+fn desktop_note(text: *u8) {
+    if target_is_linux() {
+        print("[desktop] {text}")
+        return 0
+    }
+    let tag = "[desktop] "
+    for i in 0..<10 { serial_putc(tag[i]) }
+    var i = 0
+    while text[i] != 0 {
+        serial_putc(text[i])
+        i += 1
+    }
+    serial_putc(13)
+    serial_putc(10)
+    return 0
+}
+
+// The window in front: the last open one in the drawing order (WIN_COUNT when none is open).
+fn wm_top() {
+    let order = wm_order as *mut u8
+    var at = WIN_COUNT
+    while at > 0 {
+        at -= 1
+        return order[at] if win(order[at]).open == 1
+    }
+    return WIN_COUNT
+}
+
+// Brings a window to the front (and opens it).
+fn wm_raise(i) {
+    let order = wm_order as *mut u8
+    var at = 0
+    while at < WIN_COUNT and order[at] != i { at += 1 }
+    while at + 1 < WIN_COUNT {
+        order[at] = order[at + 1]
+        at += 1
+    }
+    order[WIN_COUNT - 1] = i
+    win(i).open = 1
+    wm.dirty = 2
+    return 0
+}
+
+// Sizes and places the windows for this screen. The terminal takes as many columns and rows as fit, up to 64 by 20.
+fn wm_layout(width, height) {
+    var cols = (width - 80) / TERM_CELL_W
+    var rows = (height - TASKBAR_H - TITLE_H - 80) / TERM_CELL_H
+    if cols > 64 { cols = 64 }
+    if rows > 20 { rows = 20 }
+    term_resize(cols, rows)
+    let t = win(WIN_TERM)
+    t.w = term.cols * TERM_CELL_W + 18
+    t.h = term.rows * TERM_CELL_H + TITLE_H + 18
+    t.x = 32
+    t.y = 28
+    t.open = 1
+    let f = win(WIN_FILES)
+    f.w = 420
+    f.h = TITLE_H + 16 + FILE_ROW_H * (FILE_ROWS + 1) + 62
+    f.x = width - f.w - 40
+    f.y = 70
+    f.open = 0
+    let a = win(WIN_ABOUT)
+    a.w = 520
+    a.h = TITLE_H + 190
+    a.x = (width - a.w) / 2
+    a.y = (height - TASKBAR_H - a.h) / 2
+    a.open = 0
+    let order = wm_order as *mut u8
+    order[0] = WIN_ABOUT
+    order[1] = WIN_FILES
+    order[2] = WIN_TERM
+    memcpy(files_path, "/", 2)
+    (files_picked as *mut u8)[0] = 0
+    wm.menu = 0
+    wm.drag = WIN_COUNT
+    wm.buttons = 0
+    wm.quit = 0
+    wm.dirty = 2
+    return 0
+}
+
+fn inside(px, py, x, y, w, h) { return px >= x and py >= y and px < x + w and py < y + h }
+
+// --- the file browser ------------------------------------------------------------------------------------------
+
+// The folder being shown: its node, or the root if it has gone since.
+fn files_folder() {
+    var dir = fs_resolve(files_path)
+    if dir != 0 {
+        if (dir as *mut FsNode).kind != FS_DIR { dir = 0 }
+    }
+    if dir == 0 {
+        memcpy(files_path, "/", 2)
+        dir = fs.root
+    }
+    return dir
+}
+
+fn files_at_root() { return (files_path as *mut u8)[1] == 0 }
+
+fn files_up() {
+    let p = files_path as *mut u8
+    var last = 0
+    var i = 0
+    while p[i] != 0 {
+        if p[i] == 47 { last = i }
+        i += 1
+    }
+    p[last == 0 ? 1 : last] = 0
+    (files_picked as *mut u8)[0] = 0
+    return 0
+}
+
+// A click on row `row` of the list: ".." goes up, a folder is opened, a file is picked.
+fn files_click(row) {
+    let dir = files_folder()
+    var index = row
+    if !files_at_root() {
+        if row == 0 {
+            files_up()
+            desktop_note("files: up to {files_path as *mut u8}")
+            return 0
+        }
+        index = row - 1
+    }
+    var at = (dir as *mut FsNode).child
+    while at != 0 and index > 0 {
+        at = (at as *mut FsNode).next
+        index -= 1
+    }
+    return 0 if at == 0
+    let n = at as *mut FsNode
+    let name = n.name as *mut u8
+    if n.kind == FS_DIR {
+        let p = files_path as *mut u8
+        let len = str_len(p)
+        return 0 if len + str_len(name) + 2 > 255
+        var to = len
+        if !files_at_root() {
+            p[to] = 47
+            to += 1
+        }
+        memcpy(p + to, name, str_len(name) + 1)
+        (files_picked as *mut u8)[0] = 0
+        desktop_note("files: opened {files_path as *mut u8}")
+    } else {
+        memcpy(files_picked, name, str_len(name) + 1)
+        desktop_note("files: picked {name}, {n.size} bytes")
+    }
+    return 0
+}
+
+fn files_draw(x, y, w, h) {
+    let dir = files_folder()
+    gfx_fill(x, y, w, 26, PANEL)
+    gfx_text(files_path, x + 8, y + 5, ROSE_PINK, 2)
+    var row = 0
+    let top = y + 34
+    if !files_at_root() {
+        gfx_text("..", x + 8, top + 3, ROSE_MUTED, 2)
+        row = 1
+    }
+    var at = (dir as *mut FsNode).child
+    var picked = 0
+    while at != 0 and row < FILE_ROWS {
+        let n = at as *mut FsNode
+        let name = n.name as *mut u8
+        let is_picked = n.kind == FS_FILE and (files_picked as *mut u8)[0] != 0 and str_eq(name, files_picked)
+        if is_picked {
+            gfx_fill(x + 2, top + row * FILE_ROW_H, w - 4, FILE_ROW_H, HILITE)
+            picked = at
+        }
+        let end = gfx_text(name, x + 8, top + row * FILE_ROW_H + 3, n.kind == FS_DIR ? ROSE_PINK : ROSE_TEXT, 2)
+        if n.kind == FS_DIR {
+            gfx_text("/", x + 8 + end, top + row * FILE_ROW_H + 3, ROSE_PINK, 2)
+        } else {
+            let size = "{n.size}"
+            gfx_text(size, x + w - 8 - gfx_text_width(size, 1), top + row * FILE_ROW_H + 7, ROSE_MUTED, 1)
+        }
+        row += 1
+        at = n.next
+    }
+    if at != 0 { gfx_text("...", x + 8, top + row * FILE_ROW_H + 3, ROSE_MUTED, 2) }
+    // What's picked: its size, and the start of what it holds if that's text.
+    let foot = y + h - 54
+    gfx_fill(x, foot, w, 54, PANEL)
+    if picked == 0 {
+        gfx_text("Click a folder to open it, a file to look at it.", x + 8, foot + 8, ROSE_MUTED, 1)
+        return 0
+    }
+    let n = picked as *mut FsNode
+    gfx_text("{n.name as *mut u8}: {n.size} bytes", x + 8, foot + 8, ROSE_TEXT, 1)
+    let peek = wm_text as *mut u8
+    var len = 0
+    let data = n.data as *mut u8
+    while len < n.size and len < 48 and data[len] >= 32 and data[len] < 127 {
+        peek[len] = data[len]
+        len += 1
+    }
+    peek[len] = 0
+    gfx_text(len > 0 ? peek : "(not text)" as *mut u8, x + 8, foot + 28, ROSE_MUTED, 1)
+    return 0
+}
+
+// --- drawing -----------------------------------------------------------------------------------------------------
+
+fn about_draw(x, y) {
+    gfx_text("RBI Kernel", x + 20, y + 16, ROSE_PINK, 4)
+    gfx_text("Version {VERSION}. A kernel written in RBIScript.", x + 20, y + 62, ROSE_TEXT, 1)
+    let mib = 1024 * 1024
+    gfx_text("Memory: {pmm_free_pages() * PAGE_SIZE / mib} MiB free of {pmm.total_pages * PAGE_SIZE / mib} MiB.", x + 20, y + 84, ROSE_TEXT, 1)
+    gfx_text("Programs running: {sched.live}. Started since boot: {sched.started}.", x + 20, y + 102, ROSE_TEXT, 1)
+    gfx_text("Files: {fs.nodes} folders and files, kept in memory.", x + 20, y + 120, ROSE_TEXT, 1)
+    gfx_text("BSD 2-Clause licence. Made by Maddie/Matta (E_DX).", x + 20, y + 146, ROSE_MUTED, 1)
+    return 0
+}
+
+fn win_draw(i) {
+    let w = win(i)
+    return 0 if w.open == 0
+    let active = wm_top() == i
+    gfx_fill(w.x + 4, w.y + 4, w.w, w.h, 0x0A0810)                         // a shadow, down and to the right
+    gfx_fill(w.x, w.y, w.w, w.h, WIN_BODY)
+    gfx_gradient(w.x, w.y, w.w, TITLE_H, active ? TITLE_TOP : TITLE_IDLE_TOP, active ? TITLE_BOTTOM : TITLE_IDLE_BOTTOM)
+    gfx_fill(w.x, w.y, w.w, 1, active ? 0xFBB6DA : 0x7A6A86)               // a highlight along the top edge
+    gfx_text(win_title(i), w.x + 12, w.y + 6, active ? 0x2A0F1F : 0xC9BBD2, 2)
+    let cx = w.x + w.w - 26                                                 // the close button
+    gfx_fill(cx, w.y + 5, 20, 18, active ? 0x7A1F4A : 0x2E2536)
+    gfx_text("x", cx + 2, w.y + 6, ROSE_TEXT, 2)
+    gfx_frame(w.x, w.y, w.w, w.h, WIN_EDGE)
+    let bx = w.x + 1
+    let by = w.y + TITLE_H
+    if i == WIN_TERM { term_draw(bx + 8, by + 8, active) }
+    if i == WIN_FILES { files_draw(bx, by, w.w - 2, w.h - TITLE_H - 1) }
+    if i == WIN_ABOUT { about_draw(bx, by) }
+    return 0
+}
+
+fn taskbar_draw() {
+    let y = gfx.height - TASKBAR_H
+    gfx_gradient(0, y, gfx.width, TASKBAR_H, BAR_TOP, BAR_BOTTOM)
+    gfx_fill(0, y, gfx.width, 1, 0x6B5378)
+    gfx_gradient(4, y + 4, START_W - 8, TASKBAR_H - 8, wm.menu == 1 ? TITLE_BOTTOM : TITLE_TOP, wm.menu == 1 ? TITLE_TOP : TITLE_BOTTOM)
+    gfx_frame(4, y + 4, START_W - 8, TASKBAR_H - 8, 0x7A1F4A)
+    gfx_text("RBI", 22, y + 12, 0x2A0F1F, 2)
+    var x = START_W + 8
+    for i in 0..<WIN_COUNT {
+        continue if win(i).open == 0
+        let active = wm_top() == i
+        gfx_fill(x, y + 5, TASK_BUTTON_W, TASKBAR_H - 10, active ? HILITE : PANEL)
+        gfx_frame(x, y + 5, TASK_BUTTON_W, TASKBAR_H - 10, active ? ROSE_PINK : 0x4A3F52)
+        gfx_text(i == WIN_ABOUT ? "About" as *mut u8 : win_title(i), x + 10, y + 12, active ? ROSE_TEXT : ROSE_MUTED, 2)
+        x += TASK_BUTTON_W + 6
+    }
+    date_from_unix(unix_now())
+    let clock = wm_text as *mut u8
+    clock[0] = 48 + date.hour / 10
+    clock[1] = 48 + date.hour % 10
+    clock[2] = 58
+    clock[3] = 48 + date.minute / 10
+    clock[4] = 48 + date.minute % 10
+    clock[5] = 0
+    gfx_text(clock, gfx.width - 96, y + 12, ROSE_TEXT, 2)
+    return 0
+}
+
+fn menu_draw() {
+    return 0 if wm.menu == 0
+    let h = MENU_ITEMS * MENU_ITEM_H + 44
+    let y = gfx.height - TASKBAR_H - h
+    gfx_fill(4, y + 4, MENU_W, h, 0x0A0810)
+    gfx_fill(0, y, MENU_W, h, PANEL)
+    gfx_gradient(0, y, MENU_W, 40, TITLE_TOP, TITLE_BOTTOM)
+    gfx_text("RBI Kernel", 12, y + 12, 0x2A0F1F, 2)
+    gfx_frame(0, y, MENU_W, h, WIN_EDGE)
+    for i in 0..<MENU_ITEMS {
+        let iy = y + 42 + i * MENU_ITEM_H
+        if i == 3 { gfx_fill(8, iy, MENU_W - 16, 1, 0x4A3F52) }           // a line above the last two
+        gfx_text(menu_label(i), 16, iy + 9, i >= 3 ? ROSE_MUTED : ROSE_TEXT, 2)
+    }
+    return 0
+}
+
+// Draws the whole desktop into the back buffer.
+fn wm_draw() {
+    gfx_gradient(0, 0, gfx.width, gfx.height - TASKBAR_H, WALL_TOP, WALL_BOTTOM)
+    gfx_text("RBI", gfx.width - 330, gfx.height - TASKBAR_H - 130, 0x2F2138, 12)     // a quiet mark in the corner
+    let order = wm_order as *mut u8
+    for at in 0..<WIN_COUNT { win_draw(order[at]) }
+    taskbar_draw()
+    menu_draw()
+    wm.draws += 1
+    return 0
+}
+
+// The pointer, drawn straight onto the screen over whatever is there: a dark arrow with a light middle.
+fn cursor_draw(x, y) {
+    return 0 if !screen.ok
+    for r in 0..<14 {
+        let width = r < 11 ? r + 1 : 15 - r
+        screen.fill(x, y + r, width, 1, 0x0D0A10)
+        if r >= 2 and r < 10 { screen.fill(x + 1, y + r, r - 1, 1, 0xFDF7FA) }
+    }
+    screen.fill(x + 5, y + 12, 3, 5, 0x0D0A10)
+    wm.cursor_x = x
+    wm.cursor_y = y
+    return 0
+}
+
+// --- the mouse ---------------------------------------------------------------------------------------------------
+
+fn menu_pick(i) {
+    wm.menu = 0
+    wm.dirty = 2
+    desktop_note("menu: {menu_label(i)}")
+    if i <= 2 { wm_raise(i) }
+    if i == 3 { wm.quit = 1 }
+    if i == 4 { wm.quit = 2 }
+    return 0
+}
+
+// The left button went down at (x, y).
+fn wm_press(x, y) {
+    desktop_note("click at {x},{y}")
+    let bar = gfx.height - TASKBAR_H
+    if wm.menu == 1 {
+        let h = MENU_ITEMS * MENU_ITEM_H + 44
+        let top = bar - h
+        if inside(x, y, 0, top + 42, MENU_W, MENU_ITEMS * MENU_ITEM_H) {
+            menu_pick((y - top - 42) / MENU_ITEM_H)
+            return 0
+        }
+        wm.menu = 0
+        wm.dirty = 2
+        return 0 unless y >= bar
+    }
+    if y >= bar {
+        if x < START_W {
+            wm.menu = 1 - wm.menu
+            wm.dirty = 2
+            desktop_note(wm.menu == 1 ? "start menu opened" : "start menu closed")
+            return 0
+        }
+        var bx = START_W + 8
+        for i in 0..<WIN_COUNT {
+            continue if win(i).open == 0
+            if inside(x, y, bx, bar, TASK_BUTTON_W, TASKBAR_H) {
+                wm_raise(i)
+                desktop_note("taskbar: {win_title(i)} to the front")
+                return 0
+            }
+            bx += TASK_BUTTON_W + 6
+        }
+        return 0
+    }
+    let order = wm_order as *mut u8
+    var at = WIN_COUNT
+    while at > 0 {
+        at -= 1
+        let i = order[at]
+        let w = win(i)
+        continue if w.open == 0 or !inside(x, y, w.x, w.y, w.w, w.h)
+        if y < w.y + TITLE_H and x >= w.x + w.w - 28 {
+            w.open = 0
+            wm.dirty = 2
+            desktop_note("closed {win_title(i)}")
+            return 0
+        }
+        wm_raise(i)
+        if y < w.y + TITLE_H {
+            wm.drag = i
+            wm.drag_dx = x - w.x
+            wm.drag_dy = y - w.y
+            return 0
+        }
+        if i == WIN_FILES and y >= w.y + TITLE_H + 34 {
+            let row = (y - w.y - TITLE_H - 34) / FILE_ROW_H
+            if row < FILE_ROWS { files_click(row) }
+        }
+        return 0
+    }
+    return 0
+}
+
+// The mouse moved or a button changed.
+fn wm_mouse(x, y, buttons) {
+    let was = wm.buttons & MOUSE_LEFT
+    let now = buttons & MOUSE_LEFT
+    wm.buttons = buttons
+    if now != 0 and was == 0 {
+        wm_press(x, y)
+        return 0
+    }
+    if now != 0 and wm.drag < WIN_COUNT {
+        let w = win(wm.drag)
+        var nx = x - wm.drag_dx
+        var ny = y - wm.drag_dy
+        let lowest = gfx.height - TASKBAR_H - TITLE_H
+        if ny < 0 { ny = 0 }
+        if ny > lowest { ny = lowest }
+        if nx < 80 - w.w { nx = 80 - w.w }                   // some of the title bar always stays on the screen
+        if nx > gfx.width - 80 { nx = gfx.width - 80 }
+        if nx != w.x or ny != w.y {
+            w.x = nx
+            w.y = ny
+            wm.dirty = 2
+        }
+        return 0
+    }
+    if now == 0 and was != 0 and wm.drag < WIN_COUNT {
+        let w = win(wm.drag)
+        desktop_note("moved {win_title(wm.drag)} to {w.x},{w.y}")
+        wm.drag = WIN_COUNT
+    }
+    return 0
+}
+
+// --- running it --------------------------------------------------------------------------------------------------
+
+// Starts /bin/sh for the terminal window. False if it isn't there or can't start.
+fn desktop_start_shell() {
+    let node = fs_resolve("/bin/sh")
+    return false if node == 0
+    let n = node as *mut FsNode
+    args_from_line("sh", "")
+    let pid = task_spawn(n.data as *u8, n.size, 0)
+    return false if pid == 0
+    sched.root_pid = pid
+    return true
+}
+
+// The desktop, until "Leave the desktop" or "Restart" is picked. Returns 0 when it couldn't start (and says
+// why), 1 after leaving, 2 when a restart was asked for.
+fn desktop_run() {
+    if !screen.ok or !gfx_init() {
+        print("The desktop needs a screen and about {(screen.width * screen.height * 4) / 1048576 + 1} MiB of memory for its picture; one of them is missing.")
+        return 0
+    }
+    if fs_resolve("/bin/sh") == 0 {
+        print("The desktop's terminal runs /bin/sh, which isn't there (was the kernel started without its boot disk?).")
+        return 0
+    }
+    let has_mouse = mouse_init()
+    mouse_limits(gfx.width, gfx.height)
+    wm_layout(gfx.width, gfx.height)
+    tty_reset()
+    shell_cwd = fs.cwd
+    wm.on = 1
+    text_hook = term_putc
+    set_fg(ROSE_TEXT)
+    if !has_mouse { print("No mouse answered, so the windows stay where they are. The keyboard works as usual.") }
+    desktop_start_shell()
+    desktop_note("started {gfx.width}x{gfx.height}, terminal {term.cols}x{term.rows} at {win(WIN_TERM).x},{win(WIN_TERM).y}, mouse {has_mouse ? 1 : 0}")
+    wm.cursor_x = mouse.x
+    wm.cursor_y = mouse.y
+    loop {
+        tty_poll()
+        if mouse_poll() {
+            mouse.changed = 0
+            wm_mouse(mouse.x, mouse.y, mouse.buttons)
+        }
+        break if wm.quit != 0
+        if sched.live == 0 {
+            set_fg(ROSE_MUTED)
+            print("(The shell ended. Here is a new one.)")
+            set_fg(ROSE_TEXT)
+            break unless desktop_start_shell()
+        }
+        sched_step()
+        let second = ticks / TICKS_PER_SECOND
+        if second != wm.second {
+            wm.second = second
+            if wm.dirty == 0 and second % 20 == 0 { wm.dirty = 2 }      // the clock, and the About window's numbers
+        }
+        if term.dirty == 1 and wm.dirty == 0 { wm.dirty = 1 }
+        if wm.dirty != 0 and ticks - wm.drawn_at >= 2 {
+            let t = win(WIN_TERM)
+            if wm.dirty == 1 and t.open == 1 and wm_top() == WIN_TERM and wm.menu == 0 {
+                win_draw(WIN_TERM)                                       // only the text changed, and nothing is over it
+                gfx_present(t.x, t.y, t.w + 4, t.h + 4)
+            } else {
+                wm_draw()
+                gfx_present(0, 0, gfx.width, gfx.height)
+            }
+            wm.dirty = 0
+            wm.drawn_at = ticks
+            cursor_draw(mouse.x, mouse.y)
+        } else if mouse.x != wm.cursor_x or mouse.y != wm.cursor_y {
+            gfx_present(wm.cursor_x, wm.cursor_y, 16, 18)                // put back what was under the pointer
+            cursor_draw(mouse.x, mouse.y)
+        }
+    }
+    let how = wm.quit == 2 ? 2 : 1
+    sched_stop_all()
+    sched_finish()
+    sched.root_pid = 0
+    tty_reset()
+    wm.on = 0
+    text_hook = console_putc
+    draw_banner()
+    set_fg(ROSE_TEXT)
+    desktop_note(how == 2 ? "left, to restart" : "left")
+    return how
+}

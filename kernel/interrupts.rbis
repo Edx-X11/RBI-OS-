@@ -13,6 +13,9 @@ fn on_interrupt(frame: *InterruptFrame) {
     } else if v == IRQ_BASE + 1 {
         keyboard_irq()
         pic_eoi(1)
+    } else if v == IRQ_BASE + 12 {
+        keyboard_irq()                      // the mouse shares the keyboard's controller
+        pic_eoi(12)
     } else if v < IRQ_BASE + 16 {
         let irq = v - IRQ_BASE
         pic_eoi(irq) unless pic_spurious(irq)

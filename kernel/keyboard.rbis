@@ -15,10 +15,15 @@ fn keyboard_init() {
     return 0
 }
 
-// IRQ 1: a scan code is waiting.
+// IRQ 1 or IRQ 12: a byte is waiting in the controller, from the keyboard or from the mouse (bit 5 says which).
 fn keyboard_irq() {
-    return 0 if (inb(KBD_STATUS) & 1) == 0
+    let status = inb(KBD_STATUS)
+    return 0 if (status & 1) == 0
     let sc = inb(KBD_DATA)
+    if (status & 0x20) != 0 {
+        mouse_irq_byte(sc)
+        return 0
+    }
     if sc == 0x1D { kbd_ctrl = true }
     if sc == 0x9D { kbd_ctrl = false }
     if kbd_ctrl and sc == 0x2E {      // Ctrl+C

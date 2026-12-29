@@ -1,0 +1,145 @@
+// kernel/mouse.rbis: the PS/2 mouse. (BSD-2-Clause)
+//
+// A PS/2 mouse sends three bytes each time it moves or a button changes: the buttons and the signs, then how far
+// it moved across and up. It shares the keyboard's controller chip (ports 0x60 and 0x64), which says with one bit
+// which of the two a waiting byte came from.
+
+const MOUSE_LEFT = 1
+const MOUSE_RIGHT = 2
+const MOUSE_MIDDLE = 4
+
+struct Mouse {
+    x: u64,
+    y: u64,
+    buttons: u64,
+    max_x: u64,         // the pointer stays within 0..max_x and 0..max_y
+    max_y: u64,
+    changed: u64,       // 1 when something happened since it was last cleared
+    packets: u64,
+    phase: u64,         // which of the three bytes comes next
+    ok: u64             // 1 once a mouse answered
+}
+
+var mouse = Mouse { x: 0, y: 0, buttons: 0, max_x: 0, max_y: 0, changed: 0, packets: 0, phase: 0, ok: 0 }
+let mouse_ring = reserve(256)
+var mouse_head = 0      // moved by the interrupt
+var mouse_tail = 0      // moved by the reader
+let mouse_bytes = reserve(4)
+
+fn mouse_limits(width, height) {
+    mouse.max_x = width - 1
+    mouse.max_y = height - 1
+    mouse.x = width / 2
+    mouse.y = height / 2
+    mouse.changed = 1
+    return 0
+}
+
+// One whole packet. Moves the pointer (up on the mouse is a smaller y on the screen) and notes the buttons.
+// A packet whose overflow bits are set is dropped: its distances mean nothing.
+fn mouse_packet(b0, b1, b2) {
+    return false if (b0 & 0x08) == 0 or (b0 & 0xC0) != 0
+    var dx = b1
+    var dy = b2
+    if (b0 & 0x10) != 0 { dx = dx - 256 }
+    if (b0 & 0x20) != 0 { dy = dy - 256 }
+    var x = mouse.x + dx
+    var y = mouse.y - dy
+    if x < 0 { x = 0 }
+    if y < 0 { y = 0 }
+    if x > mouse.max_x { x = mouse.max_x }
+    if y > mouse.max_y { y = mouse.max_y }
+    let buttons = b0 & 7
+    if x != mouse.x or y != mouse.y or buttons != mouse.buttons { mouse.changed = 1 }
+    mouse.x = x
+    mouse.y = y
+    mouse.buttons = buttons
+    mouse.packets += 1
+    return true
+}
+
+// One byte from the mouse. The first byte of a packet always has bit 3 set, which is how a lost byte is noticed
+// and the stream found again.
+fn mouse_byte(b) {
+    let bytes = mouse_bytes as *mut u8
+    if mouse.phase == 0 and (b & 0x08) == 0 { return 0 }
+    bytes[mouse.phase] = b
+    mouse.phase += 1
+    if mouse.phase == 3 {
+        mouse.phase = 0
+        mouse_packet(bytes[0], bytes[1], bytes[2])
+    }
+    return 0
+}
+
+// Called from the interrupt with a byte the controller says is the mouse's.
+fn mouse_irq_byte(b) {
+    let next = (mouse_head + 1) % 256
+    if next != mouse_tail {
+        mouse_ring[mouse_head] = b
+        mouse_head = next
+    }
+    return 0
+}
+
+// Takes in everything the interrupt has collected. True if the pointer or buttons changed.
+fn mouse_poll() {
+    loop {
+        cli()
+        var b = -1
+        if mouse_tail != mouse_head {
+            b = mouse_ring[mouse_tail]
+            mouse_tail = (mouse_tail + 1) % 256
+        }
+        sti()
+        break if b < 0
+        mouse_byte(b)
+    }
+    return mouse.changed == 1
+}
+
+fn ps2_wait_write() {
+    var spins = 100000
+    while (inb(KBD_STATUS) & 2) != 0 and spins > 0 { spins -= 1 }
+    return 0
+}
+
+fn ps2_wait_read() {
+    var spins = 100000
+    while (inb(KBD_STATUS) & 1) == 0 and spins > 0 { spins -= 1 }
+    return spins > 0
+}
+
+// Sends one command byte to the mouse and reads its answer (0xFA means "done"). -1 if nothing answered.
+fn mouse_command(value) {
+    ps2_wait_write()
+    outb(KBD_STATUS, 0xD4)              // "the next byte is for the mouse"
+    ps2_wait_write()
+    outb(KBD_DATA, value)
+    return -1 unless ps2_wait_read()
+    return inb(KBD_DATA)
+}
+
+// Switches the mouse on: its port, its interrupt (IRQ 12), default settings, then "start sending".
+fn mouse_init() {
+    return true if mouse.ok == 1
+    cli()
+    ps2_wait_write()
+    outb(KBD_STATUS, 0xA8)              // enable the second port
+    ps2_wait_write()
+    outb(KBD_STATUS, 0x20)              // read the controller's settings...
+    var config = 0
+    if ps2_wait_read() { config = inb(KBD_DATA) }
+    config = (config | 2) & ~0x20       // ...turn the mouse's interrupt on and its clock back on
+    ps2_wait_write()
+    outb(KBD_STATUS, 0x60)
+    ps2_wait_write()
+    outb(KBD_DATA, config)
+    let defaults = mouse_command(0xF6)
+    let started = mouse_command(0xF4)
+    while (inb(KBD_STATUS) & 1) != 0 { inb(KBD_DATA) }
+    mouse.ok = defaults == 0xFA and started == 0xFA ? 1 : 0
+    if mouse.ok == 1 { pic_unmask(12) }
+    sti()
+    return mouse.ok == 1
+}

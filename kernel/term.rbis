@@ -1,0 +1,124 @@
+// kernel/term.rbis: the terminal that lives in a window. (BSD-2-Clause)
+//
+// On the plain screen the console draws each character as it arrives. In a window the text has to be kept, so the
+// window can be drawn again when it moves or something passes over it: a grid of characters with a colour each.
+
+const TERM_MAX_COLS = 80
+const TERM_MAX_ROWS = 30
+const TERM_CELL_W = 16      // the 8x8 font at twice its size...
+const TERM_CELL_H = 18      // ...with two pixels between lines
+
+struct Term {
+    cols: u64,
+    rows: u64,
+    col: u64,           // where the next character goes
+    row: u64,
+    dirty: u64,         // 1 when the grid changed since it was last drawn
+    utf8: u64           // the first byte of a two-byte character, while waiting for the second
+}
+
+var term = Term { cols: 64, rows: 20, col: 0, row: 0, dirty: 1, utf8: 0 }
+let term_chars = reserve(80 * 30)
+let term_colors = reserve(80 * 30 * 4)
+
+fn term_clear() {
+    memset(term_chars, 32, TERM_MAX_COLS * TERM_MAX_ROWS)
+    term.col = 0
+    term.row = 0
+    term.utf8 = 0
+    term.dirty = 1
+    return 0
+}
+
+// Sets the grid's size (within what the buffers hold) and empties it.
+fn term_resize(cols, rows) {
+    term.cols = cols > TERM_MAX_COLS ? TERM_MAX_COLS : (cols < 20 ? 20 : cols)
+    term.rows = rows > TERM_MAX_ROWS ? TERM_MAX_ROWS : (rows < 5 ? 5 : rows)
+    term_clear()
+    return 0
+}
+
+fn term_char_at(col, row) { return (term_chars as *mut u8)[row * TERM_MAX_COLS + col] }
+
+fn term_newline() {
+    term.col = 0
+    term.row += 1
+    if term.row >= term.rows {          // the bottom: every line moves up one
+        let chars = term_chars as *mut u8
+        let colors = term_colors as *mut u32
+        for r in 1..<term.rows {
+            memcpy(chars + (r - 1) * TERM_MAX_COLS, chars + r * TERM_MAX_COLS, TERM_MAX_COLS)
+            copy32((colors as u64) + (r - 1) * TERM_MAX_COLS * 4, (colors as u64) + r * TERM_MAX_COLS * 4, TERM_MAX_COLS)
+        }
+        memset(chars + (term.rows - 1) * TERM_MAX_COLS, 32, TERM_MAX_COLS)
+        term.row = term.rows - 1
+    }
+    term.dirty = 1
+    return 0
+}
+
+fn term_put(c) {
+    if term.col >= term.cols { term_newline() }
+    let at = term.row * TERM_MAX_COLS + term.col
+    (term_chars as *mut u8)[at] = c
+    (term_colors as *mut u32)[at] = con_fg
+    term.col += 1
+    term.dirty = 1
+    return 0
+}
+
+// What putc calls for every character while the desktop is up: the same rules as the plain console (colour
+// codes, clear, £ and ¬, Backspace), written into the grid.
+fn term_putc(c) {
+    let k = ansi_feed(c)
+    if k < 0 {
+        if ansi_action == ANSI_COLOUR { con_fg = ansi_fg }
+        if ansi_action == ANSI_CLEAR { term_clear() }
+        if ansi_action == ANSI_CLEAR_LINE {
+            for col in term.col..<term.cols { (term_chars as *mut u8)[term.row * TERM_MAX_COLS + col] = 32 }
+            term.dirty = 1
+        }
+        return 0
+    }
+    if term.utf8 != 0 {
+        let lead = term.utf8
+        term.utf8 = 0
+        if lead == 0xC2 and c == 0xA3 { return term_put(CHAR_POUND) }
+        if lead == 0xC2 and c == 0xAC { return term_put(CHAR_NOT) }
+        return term_put(ord("?"))
+    }
+    if c >= 0xC0 {
+        term.utf8 = c
+        return 0
+    }
+    if c == 10 { return term_newline() }
+    if c == 13 { return 0 }
+    if c == 8 {
+        if term.col > 0 {
+            term.col -= 1
+            (term_chars as *mut u8)[term.row * TERM_MAX_COLS + term.col] = 32
+            term.dirty = 1
+        }
+        return 0
+    }
+    return 0 if c < 32
+    return term_put(c)
+}
+
+// Draws the grid with its top-left corner at (x, y), and a block where the next character will go.
+fn term_draw(x, y, cursor) {
+    let chars = term_chars as *mut u8
+    let colors = term_colors as *mut u32
+    for r in 0..<term.rows {
+        for c in 0..<term.cols {
+            let ch = chars[r * TERM_MAX_COLS + c]
+            continue if ch == 32
+            gfx_glyph(ch, x + c * TERM_CELL_W, y + r * TERM_CELL_H, colors[r * TERM_MAX_COLS + c], 2)
+        }
+    }
+    if cursor and term.col < term.cols {
+        gfx_fill(x + term.col * TERM_CELL_W, y + term.row * TERM_CELL_H + 14, TERM_CELL_W - 2, 2, ROSE_PINK)
+    }
+    term.dirty = 0
+    return 0
+}

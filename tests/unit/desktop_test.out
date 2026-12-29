@@ -1,0 +1,68 @@
+mouse starts in the middle: 512 320
+right 10, up 5: 522 315
+left 10, down 5: 512 320
+left button: 1 ; packets 3
+a packet with an overflow bit is dropped: false 512 320
+pushed far up and left, it stops at the corner: 0 0
+and far down and right: 1023 639
+after a stray byte the stream is found again: 515 316
+row 0: [hello               ]
+row 1: [wrap: abcdefghijklmn]
+row 2: [opqrstuvwxyz        ]
+after more lines than fit, the top is: [opqrstuvwxyz        ] and the bottom: [3                   ]; next goes at 1 4
+colours are kept per character: 0x86efac ; after a clear: [                    ] at 0 0
+fills are cut at the edges: 0xff0000 0x111111 0xff00 0x111111 ; off the picture reads 0 0
+a shade from black to 0xc86432, top, middle, bottom: 0x0 0x643219 0xc86432 
+"Hi" at twice the size is 32 wide and lights 180 pixels; nothing lands outside: true true
+layout on a 1024 by 640 screen: terminal of 59 by 20
+  Terminal: at 32,28, 962 by 406, open 1, on top true
+  Files: at 564,70, 420 by 370, open 0, on top false
+  About RBI Kernel: at 252,191, 520 by 218, open 0, on top false
+drawn: wallpaper top 0x3b1f47 Start button 0x2a0f1f terminal title 0xd45999 terminal body 0x18131d 
+[desktop] click at 20,630
+[desktop] start menu opened
+the menu is drawn: 0x261e2e ; open 1
+[desktop] click at 60,472
+[desktop] menu: Files
+  Files: at 564,70, 420 by 370, open 1, on top true
+[desktop] click at 594,137
+[desktop] files: opened /bin
+[desktop] click at 594,137
+[desktop] files: up to /
+[desktop] click at 594,159
+[desktop] files: opened /etc
+[desktop] click at 594,159
+[desktop] files: picked motd, 89 bytes
+  the picked row is lit: true
+[desktop] click at 664,80
+[desktop] moved Files to 314,190
+[desktop] click at 414,200
+[desktop] moved Files to 944,572
+[desktop] click at 964,582
+[desktop] moved Files to -340,0
+[desktop] click at 124,630
+[desktop] taskbar: Terminal to the front
+  Terminal: at 32,28, 962 by 406, open 1, on top true
+[desktop] click at 984,38
+[desktop] closed Terminal
+  Terminal: at 32,28, 962 by 406, open 0, on top false
+[desktop] click at 20,630
+[desktop] start menu opened
+[desktop] click at 600,300
+a click away from the menu closes it: true
+[desktop] click at 20,630
+[desktop] start menu opened
+[desktop] click at 60,438
+[desktop] menu: Terminal
+  Terminal: at 32,28, 962 by 406, open 1, on top true
+[desktop] click at 20,630
+[desktop] start menu opened
+[desktop] click at 60,506
+[desktop] menu: About RBI Kernel
+  About RBI Kernel: at 252,191, 520 by 218, open 1, on top true
+[desktop] click at 20,630
+[desktop] start menu opened
+[desktop] click at 60,540
+[desktop] menu: Leave the desktop
+leaving was asked for: 1
+draws: 4
