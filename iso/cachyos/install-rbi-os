@@ -1,30 +1,81 @@
 #!/usr/bin/env bash
 # Install RBI OS: CachyOS's Calamares installer, brought up to date and set up for RBI OS, in E_DX Rose.
 # It installs from the internet, so it always installs the newest packages.
-set -euo pipefail
+#
+# It runs in a terminal window (the desktop icon asks for one), so there is always something to see: what it is
+# doing, and if it stops, why. Nothing here is silent: a step that fails says so in the window, in a dialog, and
+# in ~/rbi-os-install.log.
+set -uo pipefail
 
-if [ ! -e /run/archiso ]; then
-    echo "Start the installer from the RBI OS live system." >&2
-    exit 1
-fi
 log="$HOME/rbi-os-install.log"
+: > "$log"
 
-# As CachyOS's own launcher does: a fresh keyring and the clock in sync, so new package signatures check out.
-sudo rm -rf /etc/pacman.d/gnupg
-sudo pacman -Sy --noconfirm archlinux-keyring cachyos-keyring
-sudo pacman-key --init
-sudo pacman-key --populate archlinux cachyos
-timedatectl set-ntp true || true
-sudo pacman -Sy --noconfirm cachyos-calamares cachyos-installer-libs
+say() { printf '\n==> %s\n' "$*"; printf '==> %s\n' "$*" >> "$log"; }
+
+# Stops with a message the person can't miss, and keeps the window open until they've read it.
+stop() {
+    printf '\n!! %s\n' "$*" | tee -a "$log" >&2
+    if command -v kdialog >/dev/null 2>&1; then
+        kdialog --title "Install RBI OS" --error "$*
+
+The details are in $log" 2>/dev/null || true
+    fi
+    if [ -t 0 ]; then read -r -p "Press Enter to close this window. " _ || true; fi
+    exit 1
+}
+
+online() {
+    curl -fsS --max-time 8 -o /dev/null https://mirror.cachyos.org/ 2>/dev/null \
+        || curl -fsS --max-time 8 -o /dev/null https://archlinux.org/ 2>/dev/null
+}
+
+if [ ! -e "${RBI_LIVE_MARKER:-/run/archiso}" ]; then
+    stop "Start the installer from the RBI OS live system (boot the RBI OS USB stick first)."
+fi
+
+say "Checking the internet connection"
+if ! online; then
+    stop "RBI OS installs from the internet, and this computer isn't online yet.
+Connect to Wi-Fi or plug in a network cable (the network icon is in the corner of the taskbar), then start Install RBI OS again."
+fi
+
+# As CachyOS's own launcher does: a fresh keyring and the clock in sync, so new package signatures check out,
+# then the newest installer. If any of that fails, the installer already on this stick is used instead.
+say "Getting the newest installer (a minute or two)"
+timedatectl set-ntp true >> "$log" 2>&1 || true
+if sudo rm -rf /etc/pacman.d/gnupg >> "$log" 2>&1 \
+    && sudo pacman -Sy --noconfirm archlinux-keyring cachyos-keyring >> "$log" 2>&1 \
+    && sudo pacman-key --init >> "$log" 2>&1 \
+    && sudo pacman-key --populate archlinux cachyos >> "$log" 2>&1 \
+    && sudo pacman -Sy --noconfirm cachyos-calamares cachyos-installer-libs >> "$log" 2>&1; then
+    echo "    up to date"
+else
+    echo "    couldn't update it; using the installer on this stick (details in $log)"
+    # leave pacman's keys usable for the install itself
+    sudo pacman-key --init >> "$log" 2>&1 || true
+    sudo pacman-key --populate archlinux cachyos >> "$log" 2>&1 || true
+fi
+if ! command -v calamares >/dev/null 2>&1; then
+    stop "The installer (Calamares) isn't on this system and couldn't be downloaded."
+fi
 
 {
     inxi -F 2>/dev/null || true
     printf 'RBI OS install started (UTC): %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S')"
     printf 'Firmware: %s\n' "$([ -d /sys/firmware/efi ] && echo UEFI || echo BIOS)"
-} > "$log"
-# (pipefail: if the setup fails, so does this line)
-if ! sudo python3 /usr/local/bin/rbi-calamares-setup 2>&1 | tee -a "$log" >/dev/null; then
-    echo "Couldn't set up the installer; see $log" >&2
-    exit 1
+} >> "$log"
+
+say "Setting the installer up for RBI OS"
+if ! sudo python3 /usr/local/bin/rbi-calamares-setup >> "$log" 2>&1; then
+    tail -5 "$log"
+    stop "Couldn't set the installer up for RBI OS."
 fi
-exec pkexec-wrapper calamares -D6 >> "$log" 2>&1
+
+say "Opening the installer. Keep this window open until the install has finished."
+launcher=(pkexec-wrapper calamares -D6)
+command -v pkexec-wrapper >/dev/null 2>&1 || launcher=(sudo -E calamares -D6)
+if ! "${launcher[@]}" >> "$log" 2>&1; then
+    tail -15 "$log"
+    stop "The installer closed with an error."
+fi
+say "The installer has closed."

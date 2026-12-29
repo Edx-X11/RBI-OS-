@@ -24,7 +24,7 @@ version="${ISO_VERSION:-$(date -u +%Y.%m.%d)}"
 
 validate() {
     local scripts=("$here/build-cachyos.sh" "$here/cachyos/configure-limine" "$here/cachyos/install-rbi-os" "$here/../software-hub/build.sh"
-                   "$here/../tests/configure_limine_test.sh" "$here/install_test.sh" "$here/../tests/cachyos-host-repos.sh")
+                   "$here/../tests/configure_limine_test.sh" "$here/install_test.sh" "$here/../tests/cachyos-host-repos.sh" "$here/../tests/install_launcher_test.sh")
     bash -n "${scripts[@]}"
     if command -v shellcheck >/dev/null; then shellcheck "${scripts[@]}"; else echo "shellcheck not installed; bash syntax checks passed." >&2; fi
     for file in "$here/cachyos/branding/rbi-os/branding.desc" "$here/cachyos/branding/rbi-os/stylesheet.qss" \
@@ -42,6 +42,8 @@ validate() {
     python3 -m py_compile "$here/cachyos/rbi-calamares-setup"
     grep -q 'protocol: limine' "$here/cachyos/configure-limine"
     bash "$here/../tests/configure_limine_test.sh"
+    bash "$here/../tests/install_launcher_test.sh"
+    grep -q '^Terminal=true$' "$here/cachyos/install-rbi-os.desktop" || { echo "The installer's icon must open a terminal, so there is something to see" >&2; exit 1; }
     javac --release 21 -encoding UTF-8 -d "${TMPDIR:-/tmp}/rbi-hub-validate-$$" "$here/../software-hub"/src/*.java
     rm -rf -- "${TMPDIR:-/tmp}/rbi-hub-validate-$$"
     echo "CachyOS profile validation passed (no root, network, or mkarchiso required)."
@@ -211,10 +213,10 @@ file_permissions+=(
   ["/usr/local/bin/rbi-configure-limine"]="0:0:755"
   ["/usr/share/applications/install-rbi-os.desktop"]="0:0:644"
   ["/usr/share/applications/rbi-software-hub.desktop"]="0:0:644"
-  ["/home/liveuser/Desktop/rbi-software-hub.desktop"]="1000:1000:644"
+  ["/home/liveuser/Desktop/rbi-software-hub.desktop"]="1000:1000:755"
   ["/usr/share/rbi-os/software-hub/software-hub.jar"]="0:0:644"
   ["/usr/share/rbi-os/rbi-kernel.elf"]="0:0:644"
-  ["/home/liveuser/Desktop/install-rbi-os.desktop"]="1000:1000:644"
+  ["/home/liveuser/Desktop/install-rbi-os.desktop"]="1000:1000:755"
   ["/etc/rbi-os/calamares/rbi-group.yaml"]="0:0:644"
   ["/etc/rbi-os/calamares/shellprocess-rbi-boot-entries.conf"]="0:0:644"
   ["/usr/local/bin/rbi-calamares-setup"]="0:0:755"

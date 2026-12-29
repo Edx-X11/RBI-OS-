@@ -4,5 +4,5 @@ Name=Install RBI OS
 Comment=Install the Rose desktop on this computer
 Exec=/usr/local/bin/install-rbi-os
 Icon=rbi-os
-Terminal=false
+Terminal=true
 Categories=System;
