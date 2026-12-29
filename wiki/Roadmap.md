@@ -9,7 +9,8 @@
 - **Keyboard:** PS/2 with a ring buffer, UK and US layouts
 - **Memory:** the physical page allocator, and the kernel heap (`kmalloc`, `kfree`, `krealloc`) with a self-test at
   boot
-- **Shell:** the `rbi>` shell and its nine commands
+- **Files:** a filesystem in memory: folders and files under `/`, Unix-style paths, files that grow to 1 MiB
+- **Shell:** the `rbi>` shell and its seventeen commands, with `ls`, `cd`, `cat`, `mkdir`, `rm` and `echo TEXT > FILE`
 - **Tests:** unit tests on Linux, and QEMU tests on BIOS and UEFI that type into the shell
 
 ## Next, for the RBI Kernel
@@ -21,7 +22,8 @@ Each step boots in QEMU and proves itself with a `[PASS]` check on the serial po
 2. **Lists and strings for kernels.** The kernel heap is in; next `rbis build` uses it to give kernel code growable
    lists and strings.
 3. **Tasks.** A scheduler that switches on the timer, and `futex` waits and wakes. `[PASS] sched_futex`
-4. **Files.** A RAM disk from a ustar or `.rbicrate` archive loaded by Limine, and a small file layer over it.
+4. **Files from the boot disk.** The in-memory filesystem is in; next Limine loads a ustar or `.rbicrate` archive
+   and the kernel unpacks it into `/` at boot, then files get saved to a real disk (after step 5).
 5. **Hardware.** PCI enumeration, then NVMe reading sector 0 of a disk. `[PASS] nvme_read`
 6. **The long road.** Unix sockets and memfd, graphics through VirtIO-GPU and DRM/KMS, 32-bit compatibility, and
    the driver and binary compatibility layers in the RBI OS desktop spec.

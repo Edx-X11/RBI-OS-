@@ -5,17 +5,26 @@ Commands:
   mem          physical memory and the kernel heap
   uptime       time since boot
   cpuinfo      the processor's maker and model
-  echo TEXT    print TEXT back
+  echo TEXT    print TEXT back; echo TEXT > FILE writes it to a file, >> adds it to the end
+  ls [PATH]    what a folder holds
+  cd [PATH]    go into a folder (cd alone goes to /)
+  pwd          the folder you are in
+  cat FILE     show a file
+  write FILE TEXT   put TEXT in a file, replacing what it held
+  mkdir PATH   make a folder
+  touch FILE   make an empty file
+  rm PATH      remove a file or an empty folder
   layout uk|us switch the keyboard layout (now UK)
   clear        clear the screen
   reboot       restart the machine
 rbi> about
-RBI Kernel 0.1: a kernel written in RBIScript, booted by Limine on UEFI and BIOS. Part of RBI OS.
+RBI Kernel 0.2: a kernel written in RBIScript, booted by Limine on UEFI and BIOS. Part of RBI OS.
 Made by Maddie/Matta (E_DX) for RBIndustries. MIT licence.
 rbi> mem
 Physical memory: 0 MiB free of 1 MiB
-Pages (4 KiB):   255 free, 1 in use, 256 in all
-Kernel heap:     0 blocks, 0 bytes in use, 0 pages
+Pages (4 KiB):   253 free, 3 in use, 256 in all
+Kernel heap:     11 blocks, 848 bytes in use, 2 pages
+Files:           5 folders and files, 89 bytes (kept in memory)
 rbi> uptime
 Up 2m 3s (12345 ticks at 100 Hz)
 rbi> echo hello   world
@@ -32,6 +41,61 @@ rbi> layout uk
 Keyboard layout: UK
 rbi> dance
 Unknown command: dance. Type help to see what there is.
+rbi> ls
+  etc/
+  home/
+  tmp/
+rbi> cat /etc/motd
+Welcome to the RBI Kernel. Files live in memory for now: they are gone at the next boot.
+rbi> pwd
+/
+rbi> cd home
+rbi /home> mkdir matta
+rbi /home> cd matta  
+rbi /home/matta> echo first line > notes.txt
+rbi /home/matta> echo second line>>notes.txt
+rbi /home/matta> cat notes.txt
+first line
+second line
+rbi /home/matta> write todo.txt   feed the sheep
+rbi /home/matta> touch empty
+rbi /home/matta> ls
+  empty                       0 bytes
+  notes.txt                   23 bytes
+  todo.txt                    15 bytes
+rbi /home/matta> ls ..
+  matta/
+rbi /home/matta> ls notes.txt
+  notes.txt                   23 bytes
+rbi /home/matta> cat nothing.txt
+cat: nothing.txt: there is no such file or folder.
+rbi /home/matta> cat ..
+cat: ..: that is a folder.
+rbi /home/matta> cd notes.txt
+cd: notes.txt: that is not a folder.
+rbi /home/matta> mkdir matta/deep/er
+mkdir: matta/deep/er: there is no such file or folder.
+rbi /home/matta> rm ..
+rm: ..: that folder is in use.
+rbi /home/matta> rm empty
+rbi /home/matta> rm /home/matta/notes.txt
+rbi /home/matta> write todo.txt
+rbi /home/matta> cat todo.txt
+
+rbi /home/matta> echo > 
+echo TEXT > FILE needs the file's name.
+rbi /home/matta> cat
+cat needs a path. Type help to see how.
+rbi /home/matta> cd
+rbi> pwd
+/
+rbi> ls /tmp
+  (empty)
+rbi> mem
+Physical memory: 0 MiB free of 1 MiB
+Pages (4 KiB):   252 free, 4 in use, 256 in all
+Kernel heap:     16 blocks, 1200 bytes in use, 3 pages
+Files:           7 folders and files, 90 bytes (kept in memory)
 rbi> 
 rbi> helq p  
 Commands:
@@ -40,7 +104,15 @@ Commands:
   mem          physical memory and the kernel heap
   uptime       time since boot
   cpuinfo      the processor's maker and model
-  echo TEXT    print TEXT back
+  echo TEXT    print TEXT back; echo TEXT > FILE writes it to a file, >> adds it to the end
+  ls [PATH]    what a folder holds
+  cd [PATH]    go into a folder (cd alone goes to /)
+  pwd          the folder you are in
+  cat FILE     show a file
+  write FILE TEXT   put TEXT in a file, replacing what it held
+  mkdir PATH   make a folder
+  touch FILE   make an empty file
+  rm PATH      remove a file or an empty folder
   layout uk|us switch the keyboard layout (now UK)
   clear        clear the screen
   reboot       restart the machine

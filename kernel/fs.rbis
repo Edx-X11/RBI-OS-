@@ -1,0 +1,357 @@
+// kernel/fs.rbis: the kernel's first filesystem: folders and files kept in memory, in a tree under "/". (MIT)
+//
+// Every folder and file is a node from kmalloc; a folder links to its first child, and children link to each
+// other in name order. A file's bytes are one block that grows as it is written. Paths work as on Linux and
+// FreeBSD: "/" from the top, anything else from the current folder, with "." and "..". Nothing here is saved to
+// a disk yet: it all starts again at the next boot.
+
+const FS_DIR = 1
+const FS_FILE = 2
+const FS_NAME_MAX = 27            // bytes in one name
+const FS_PATH_MAX = 255
+const FS_FILE_MAX = 1048576       // one file holds up to 1 MiB
+
+const FS_OK = 0
+const FS_ENOENT = 1               // nothing has that name
+const FS_EEXIST = 2               // the name is taken
+const FS_ENOTDIR = 3              // a folder was needed
+const FS_EISDIR = 4               // a file was needed
+const FS_ENOTEMPTY = 5            // the folder still holds something
+const FS_ENAME = 6                // the name is empty, too long, or "." or ".."
+const FS_ENOMEM = 7               // memory is full, or the file would pass FS_FILE_MAX
+const FS_EBUSY = 8                // "/", or the folder you are in (or one above it)
+
+struct FsNode {
+    kind: u64,      // FS_DIR or FS_FILE
+    name: u64,      // its name, a 0-ended string of its own
+    parent: u64,    // the folder it is in (the root's parent is the root)
+    child: u64,     // a folder's first child, in name order
+    next: u64,      // the next node in the same folder
+    data: u64,      // a file's bytes
+    size: u64,      // how many of them are in use
+    cap: u64,       // how many the block can hold
+    mtime: u64      // the tick it was last changed
+}
+
+struct Fs {
+    root: u64,
+    cwd: u64,       // the current folder
+    nodes: u64,     // folders and files in all
+    bytes: u64,     // bytes held by files
+    err: u64        // why the last call failed
+}
+
+var fs = Fs { root: 0, cwd: 0, nodes: 0, bytes: 0, err: 0 }
+let fs_leaf = reserve(32)         // the last name in the path fs_parent_of was given
+let fs_part = reserve(32)
+
+fn fs_fail(code) {
+    fs.err = code
+    return 0
+}
+
+fn fs_error_text(code) {
+    match code {
+        FS_ENOENT => { return "there is no such file or folder" },
+        FS_EEXIST => { return "that name is already taken" },
+        FS_ENOTDIR => { return "that is not a folder" },
+        FS_EISDIR => { return "that is a folder" },
+        FS_ENOTEMPTY => { return "the folder is not empty" },
+        FS_ENAME => { return "a name is 1 to 27 characters, without /" },
+        FS_ENOMEM => { return "there is no room left" },
+        FS_EBUSY => { return "that folder is in use" },
+        _ => { return "it worked" }
+    }
+}
+
+fn fs_len(s) {
+    let p = s as *mut u8
+    var n = 0
+    while p[n] != 0 { n += 1 }
+    return n
+}
+
+fn fs_same(a, b) {
+    let x = a as *mut u8
+    let y = b as *mut u8
+    var i = 0
+    while x[i] != 0 and x[i] == y[i] { i += 1 }
+    return x[i] == y[i]
+}
+
+// True if a comes before b in byte order.
+fn fs_before(a, b) {
+    let x = a as *mut u8
+    let y = b as *mut u8
+    var i = 0
+    while x[i] != 0 and x[i] == y[i] { i += 1 }
+    return x[i] < y[i]
+}
+
+fn fs_new(kind, name, parent) {
+    let at = kmalloc(72)
+    return fs_fail(FS_ENOMEM) if at == 0
+    let len = fs_len(name)
+    let copy = kmalloc(len + 1)
+    if copy == 0 {
+        kfree(at)
+        return fs_fail(FS_ENOMEM)
+    }
+    memcpy(copy as *mut u8, name as *mut u8, len)
+    let n = at as *mut FsNode
+    n.kind = kind
+    n.name = copy
+    n.parent = parent == 0 ? at : parent
+    n.mtime = ticks
+    fs.nodes += 1
+    return at
+}
+
+// Puts a new node into its folder, keeping the folder in name order.
+fn fs_link(dir, at) {
+    let d = dir as *mut FsNode
+    let n = at as *mut FsNode
+    if d.child == 0 or fs_before(n.name, (d.child as *mut FsNode).name) {
+        n.next = d.child
+        d.child = at
+        return 0
+    }
+    var prev = d.child as *mut FsNode
+    while prev.next != 0 and !fs_before(n.name, (prev.next as *mut FsNode).name) {
+        prev = prev.next as *mut FsNode
+    }
+    n.next = prev.next
+    prev.next = at
+    return 0
+}
+
+// The node called name in a folder, or 0.
+fn fs_child(dir, name) {
+    let d = dir as *mut FsNode
+    var at = d.child
+    while at != 0 {
+        let n = at as *mut FsNode
+        return at if fs_same(n.name, name)
+        at = n.next
+    }
+    return 0
+}
+
+// Starts the filesystem with "/" and its first folders. False if memory is full.
+fn fs_init() {
+    fs.nodes = 0
+    fs.bytes = 0
+    fs.err = FS_OK
+    fs.root = fs_new(FS_DIR, "", 0)
+    return false if fs.root == 0
+    fs.cwd = fs.root
+    return false if fs_create("/etc", FS_DIR) == 0 or fs_create("/home", FS_DIR) == 0 or fs_create("/tmp", FS_DIR) == 0
+    let motd = fs_create("/etc/motd", FS_FILE)
+    return false if motd == 0
+    let text = "Welcome to the RBI Kernel. Files live in memory for now: they are gone at the next boot.\n"
+    return fs_write(motd, text, fs_len(text), false) == fs_len(text)
+}
+
+// Copies the next name in path (from index i) into fs_part and returns the index after it; the name's length is
+// left in fs_part_len. A name longer than FS_NAME_MAX gives a length over the limit.
+var fs_part_len = 0
+fn fs_next_part(path, i) {
+    let p = path as *mut u8
+    while p[i] == 47 { i += 1 }
+    var n = 0
+    while p[i] != 0 and p[i] != 47 {
+        if n < FS_NAME_MAX { fs_part[n] = p[i] }
+        n += 1
+        i += 1
+    }
+    fs_part[n < FS_NAME_MAX ? n : FS_NAME_MAX] = 0
+    fs_part_len = n
+    return i
+}
+
+// One step from a folder: ".", ".." or a child's name. 0 (with fs.err) if it isn't there.
+fn fs_step(dir, name) {
+    return dir if fs_same(name, ".")
+    return (dir as *mut FsNode).parent if fs_same(name, "..")
+    let at = fs_child(dir, name)
+    return fs_fail(FS_ENOENT) if at == 0
+    return at
+}
+
+// The node a path names, or 0 (with fs.err).
+fn fs_resolve(path) {
+    let p = path as *mut u8
+    var at = p[0] == 47 ? fs.root : fs.cwd
+    var i = 0
+    loop {
+        i = fs_next_part(path, i)
+        break if fs_part_len == 0
+        return fs_fail(FS_ENOENT) if fs_part_len > FS_NAME_MAX
+        return fs_fail(FS_ENOTDIR) if (at as *mut FsNode).kind != FS_DIR
+        at = fs_step(at, fs_part)
+        return 0 if at == 0
+    }
+    return at
+}
+
+// The folder a path's last name would be in, with that name left in fs_leaf. 0 (with fs.err) if a folder on the
+// way is missing, or the path has no last name ("/", "").
+fn fs_parent_of(path) {
+    let p = path as *mut u8
+    var at = p[0] == 47 ? fs.root : fs.cwd
+    var i = fs_next_part(path, 0)
+    return fs_fail(FS_ENAME) if fs_part_len == 0
+    loop {
+        return fs_fail(FS_ENAME) if fs_part_len > FS_NAME_MAX
+        memcpy(fs_leaf as *mut u8, fs_part as *mut u8, FS_NAME_MAX + 1)
+        i = fs_next_part(path, i)
+        break if fs_part_len == 0
+        return fs_fail(FS_ENOTDIR) if (at as *mut FsNode).kind != FS_DIR
+        at = fs_step(at, fs_leaf)
+        return 0 if at == 0
+    }
+    return fs_fail(FS_ENOTDIR) if (at as *mut FsNode).kind != FS_DIR
+    return at
+}
+
+// Makes a folder or an empty file. 0 (with fs.err) if the name is taken or its folder is missing.
+fn fs_create(path, kind) {
+    let dir = fs_parent_of(path)
+    return 0 if dir == 0
+    return fs_fail(FS_ENAME) if fs_same(fs_leaf, ".") or fs_same(fs_leaf, "..")
+    return fs_fail(FS_EEXIST) if fs_child(dir, fs_leaf) != 0
+    let at = fs_new(kind, fs_leaf, dir)
+    return 0 if at == 0
+    fs_link(dir, at)
+    (dir as *mut FsNode).mtime = ticks
+    return at
+}
+
+// Writes len bytes into a file, replacing what it held or adding to the end. Gives len, or -1 (with fs.err).
+fn fs_write(file, src, len, append) {
+    let n = file as *mut FsNode
+    if n.kind != FS_FILE {
+        fs.err = FS_EISDIR
+        return -1
+    }
+    let start = append ? n.size : 0
+    let end = start + len
+    if end > FS_FILE_MAX {
+        fs.err = FS_ENOMEM
+        return -1
+    }
+    if end > n.cap {
+        var cap = n.cap < 64 ? 64 : n.cap
+        while cap < end { cap = cap * 2 }
+        let block = kmalloc(cap)
+        if block == 0 {
+            fs.err = FS_ENOMEM
+            return -1
+        }
+        if start > 0 { memcpy(block as *mut u8, n.data as *mut u8, start) }
+        kfree(n.data)
+        n.data = block
+        n.cap = cap
+    }
+    if len > 0 { memcpy((n.data + start) as *mut u8, src as *mut u8, len) }
+    fs.bytes = fs.bytes - n.size + end
+    n.size = end
+    n.mtime = ticks
+    return len
+}
+
+// True if node is the current folder or one above it.
+fn fs_holds_cwd(node) {
+    var at = fs.cwd
+    loop {
+        return true if at == node
+        let up = (at as *mut FsNode).parent
+        return false if up == at
+        at = up
+    }
+}
+
+// Removes a file or an empty folder. False (with fs.err) otherwise.
+fn fs_remove(path) {
+    let at = fs_resolve(path)
+    return false if at == 0
+    let n = at as *mut FsNode
+    if at == fs.root or (n.kind == FS_DIR and fs_holds_cwd(at)) {
+        fs.err = FS_EBUSY
+        return false
+    }
+    if n.kind == FS_DIR and n.child != 0 {
+        fs.err = FS_ENOTEMPTY
+        return false
+    }
+    let d = n.parent as *mut FsNode
+    if d.child == at {
+        d.child = n.next
+    } else {
+        var prev = d.child as *mut FsNode
+        while prev.next != at { prev = prev.next as *mut FsNode }
+        prev.next = n.next
+    }
+    d.mtime = ticks
+    fs.bytes -= n.size
+    fs.nodes -= 1
+    kfree(n.data)
+    kfree(n.name)
+    kfree(at)
+    return true
+}
+
+// Makes path's folder the current one. False (with fs.err) if it isn't a folder.
+fn fs_chdir(path) {
+    let at = fs_resolve(path)
+    return false if at == 0
+    if (at as *mut FsNode).kind != FS_DIR {
+        fs.err = FS_ENOTDIR
+        return false
+    }
+    fs.cwd = at
+    return true
+}
+
+// Writes a node's full path ("/", "/etc/motd") into buf, which holds max bytes. Gives its length; a path that
+// doesn't fit is cut short from the left.
+fn fs_path(node, buf, max) {
+    let out = buf as *mut u8
+    if node == fs.root {
+        out[0] = 47
+        out[1] = 0
+        return 1
+    }
+    // lay the names down from the end of the buffer backwards, then move them to the front
+    var end = max - 1
+    var at = node
+    while at != fs.root {
+        let n = at as *mut FsNode
+        let len = fs_len(n.name)
+        break if end < len + 1
+        end -= len
+        memcpy((buf + end) as *mut u8, n.name as *mut u8, len)
+        end -= 1
+        out[end] = 47
+        at = n.parent
+    }
+    let total = max - 1 - end
+    var i = 0
+    while i < total {
+        out[i] = out[end + i]
+        i += 1
+    }
+    out[total] = 0
+    return total
+}
+
+// How many nodes a folder holds.
+fn fs_count(dir) {
+    var at = (dir as *mut FsNode).child
+    var n = 0
+    while at != 0 {
+        n += 1
+        at = (at as *mut FsNode).next
+    }
+    return n
+}

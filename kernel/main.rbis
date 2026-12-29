@@ -13,6 +13,11 @@ fn kmain() {
         } else {
             log("warn", ROSE_RED, "Kernel heap: the self-test failed.")
         }
+        if fs_init() {
+            log(" ok ", ROSE_GREEN, "Filesystem: / is ready, with /etc, /home and /tmp (in memory).")
+        } else {
+            log("warn", ROSE_RED, "Filesystem: no memory for it.")
+        }
     } else {
         log("warn", ROSE_RED, "Limine gave no memory map; page allocation is off.")
     }

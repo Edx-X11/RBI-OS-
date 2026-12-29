@@ -9,7 +9,7 @@ prompt:
 [ ok ] Interrupt table loaded; the PIC sends IRQs to vectors 32-47.
 [ ok ] Timer at 100 Hz and the PS/2 keyboard (UK layout) are on.
 
-Welcome to the RBI Kernel 0.1. Type help to see what you can do.
+Welcome to the RBI Kernel 0.2. Type help to see what you can do.
 rbi>
 ```
 
@@ -23,9 +23,39 @@ rbi>
 | `uptime` | time since the kernel started, and the timer ticks behind it |
 | `cpuinfo` | the processor's maker and model, from `cpuid` |
 | `echo TEXT` | prints `TEXT` back, £ and ¬ included |
+| `echo TEXT > FILE`, `echo TEXT >> FILE` | writes `TEXT` to a file (making it if needed), or adds it to the end |
+| `ls [PATH]` | what a folder holds: folders with a `/`, files with their size |
+| `cd [PATH]` | goes into a folder; `cd` alone goes to `/`. The prompt shows where you are: `rbi /home> ` |
+| `pwd` | the folder you are in |
+| `cat FILE` | shows a file |
+| `write FILE TEXT` | puts `TEXT` in a file, replacing what it held |
+| `mkdir PATH`, `touch FILE` | makes a folder, or an empty file |
+| `rm PATH` | removes a file or an empty folder (not `/`, and not the folder you are in) |
 | `layout uk`, `layout us` | switches the keyboard layout; `layout` on its own says which is on |
 | `clear` | clears the screen back to the banner |
 | `reboot` | restarts the machine through the keyboard controller |
+
+## Files
+
+The kernel keeps a filesystem in memory. It starts with `/etc` (holding `motd`), `/home` and `/tmp`. Paths work the
+way they do on Linux and FreeBSD: `/` starts from the top, anything else from the folder you are in, and `.` and
+`..` mean here and one up. Names are up to 27 characters and a file holds up to 1 MiB. Nothing is saved to a disk
+yet, so files are gone at the next boot.
+
+```text
+rbi> cd home
+rbi /home> mkdir matta
+rbi /home> cd matta
+rbi /home/matta> echo first line > notes.txt
+rbi /home/matta> echo second line >> notes.txt
+rbi /home/matta> cat notes.txt
+first line
+second line
+rbi /home/matta> ls
+  notes.txt                   23 bytes
+rbi /home/matta> rm ..
+rm: ..: that folder is in use.
+```
 
 A real session, from the QEMU test (UEFI firmware, 256 MiB of memory):
 

@@ -6,9 +6,17 @@ var line_len = 0
 let word_buf = reserve(32)
 let cpu_regs = reserve(64)
 
+let path_buf = reserve(256)
+
+// "rbi> " at the top of the filesystem, "rbi /home> " inside a folder.
 fn prompt() {
     set_fg(ROSE_PINK)
-    puts("rbi> ")
+    if fs.cwd != 0 and fs.cwd != fs.root {
+        fs_path(fs.cwd, path_buf, 256)
+        puts("rbi {path_buf}> ")
+    } else {
+        puts("rbi> ")
+    }
     set_fg(ROSE_TEXT)
     return 0
 }
@@ -72,7 +80,15 @@ fn shell_run(line: string) {
         "mem" => cmd_mem(),
         "uptime" => cmd_uptime(),
         "cpuinfo" => cmd_cpuinfo(),
-        "echo" => print(rest),
+        "echo" => cmd_echo(rest),
+        "ls" => cmd_ls(rest),
+        "cd" => cmd_cd(rest),
+        "pwd" => cmd_pwd(),
+        "cat" => cmd_cat(rest),
+        "write" => cmd_write(rest),
+        "mkdir" => cmd_mkdir(rest),
+        "touch" => cmd_touch(rest),
+        "rm" => cmd_rm(rest),
         "layout" => cmd_layout(rest),
         "clear" => cmd_clear(),
         "reboot" => cmd_reboot(),
@@ -93,10 +109,196 @@ fn cmd_help() {
     print("  mem          physical memory and the kernel heap")
     print("  uptime       time since boot")
     print("  cpuinfo      the processor's maker and model")
-    print("  echo TEXT    print TEXT back")
+    print("  echo TEXT    print TEXT back; echo TEXT > FILE writes it to a file, >> adds it to the end")
+    print("  ls [PATH]    what a folder holds")
+    print("  cd [PATH]    go into a folder (cd alone goes to /)")
+    print("  pwd          the folder you are in")
+    print("  cat FILE     show a file")
+    print("  write FILE TEXT   put TEXT in a file, replacing what it held")
+    print("  mkdir PATH   make a folder")
+    print("  touch FILE   make an empty file")
+    print("  rm PATH      remove a file or an empty folder")
     print("  layout uk|us switch the keyboard layout (now {layout_name()})")
     print("  clear        clear the screen")
     print("  reboot       restart the machine")
+    return 0
+}
+
+// --- files -----------------------------------------------------------------------------------------------------
+
+// Cuts spaces off the end of a string, in place.
+fn trim_end(s: string) {
+    var n = 0
+    while s[n] != 0 { n += 1 }
+    while n > 0 and s[n - 1] == 32 { n -= 1 }
+    s[n] = 0
+    return n
+}
+
+fn fs_complain(what: string, path: string) {
+    set_fg(ROSE_RED)
+    puts("{what}: ")
+    set_fg(ROSE_TEXT)
+    print("{path}: {fs_error_text(fs.err)}.")
+    return 0
+}
+
+fn need_path(command: string, path: string) {
+    return true if path[0] != 0
+    print("{command} needs a path. Type help to see how.")
+    return false
+}
+
+fn cmd_pwd() {
+    fs_path(fs.cwd, path_buf, 256)
+    print("{path_buf}")
+    return 0
+}
+
+fn cmd_cd(path: string) {
+    trim_end(path)
+    if !fs_chdir(path[0] == 0 ? "/" : path) { fs_complain("cd", path) }
+    return 0
+}
+
+fn ls_line(at) {
+    let n = at as *mut FsNode
+    let name = n.name as *mut u8
+    if n.kind == FS_DIR {
+        set_fg(ROSE_PINK)
+        puts("  {name}/")
+        set_fg(ROSE_TEXT)
+        print("")
+    } else {
+        puts("  {name}")
+        var pad = fs_len(n.name)
+        while pad < FS_NAME_MAX + 1 {
+            putc(32)
+            pad += 1
+        }
+        print("{n.size} bytes")
+    }
+    return 0
+}
+
+fn cmd_ls(path: string) {
+    trim_end(path)
+    let at = fs_resolve(path[0] == 0 ? "." : path)
+    if at == 0 {
+        fs_complain("ls", path)
+        return 0
+    }
+    let n = at as *mut FsNode
+    if n.kind == FS_FILE {
+        ls_line(at)
+        return 0
+    }
+    var child = n.child
+    if child == 0 { print("  (empty)") }
+    while child != 0 {
+        ls_line(child)
+        child = (child as *mut FsNode).next
+    }
+    return 0
+}
+
+fn cmd_cat(path: string) {
+    trim_end(path)
+    return 0 if !need_path("cat", path)
+    let at = fs_resolve(path)
+    if at == 0 {
+        fs_complain("cat", path)
+        return 0
+    }
+    let n = at as *mut FsNode
+    if n.kind != FS_FILE {
+        fs.err = FS_EISDIR
+        fs_complain("cat", path)
+        return 0
+    }
+    let bytes = n.data as *mut u8
+    for i in 0..<n.size { putc(bytes[i]) }
+    if n.size > 0 and bytes[n.size - 1] != 10 { print("") }     // end the last line
+    return 0
+}
+
+fn cmd_mkdir(path: string) {
+    trim_end(path)
+    return 0 if !need_path("mkdir", path)
+    if fs_create(path, FS_DIR) == 0 { fs_complain("mkdir", path) }
+    return 0
+}
+
+fn cmd_touch(path: string) {
+    trim_end(path)
+    return 0 if !need_path("touch", path)
+    let at = fs_resolve(path)
+    if at != 0 {
+        (at as *mut FsNode).mtime = ticks
+        return 0
+    }
+    if fs_create(path, FS_FILE) == 0 { fs_complain("touch", path) }
+    return 0
+}
+
+fn cmd_rm(path: string) {
+    trim_end(path)
+    return 0 if !need_path("rm", path)
+    if !fs_remove(path) { fs_complain("rm", path) }
+    return 0
+}
+
+// Puts text and a line end into a file, making the file if it isn't there.
+fn save_text(command: string, path: string, text: string, append) {
+    var at = fs_resolve(path)
+    if at == 0 { at = fs_create(path, FS_FILE) }
+    if at == 0 {
+        fs_complain(command, path)
+        return 0
+    }
+    if fs_write(at, text, fs_len(text), append) < 0 or fs_write(at, "\n", 1, true) < 0 {
+        fs_complain(command, path)
+    }
+    return 0
+}
+
+// write FILE TEXT
+fn cmd_write(rest: string) {
+    var i = 0
+    while rest[i] != 0 and rest[i] != 32 { i += 1 }
+    if i == 0 {
+        print("write needs a file and some text: write notes.txt hello")
+        return 0
+    }
+    var text = rest + i
+    if rest[i] != 0 {
+        rest[i] = 0
+        text = rest + i + 1
+        while text[0] == 32 { text = text + 1 }
+    }
+    save_text("write", rest, text, false)
+    return 0
+}
+
+// echo TEXT, or echo TEXT > FILE (replace) and echo TEXT >> FILE (add to the end).
+fn cmd_echo(rest: string) {
+    var i = 0
+    while rest[i] != 0 and rest[i] != 62 { i += 1 }
+    if rest[i] == 0 {
+        print(rest)
+        return 0
+    }
+    let append = rest[i + 1] == 62
+    var path = rest + i + (append ? 2 : 1)
+    while path[0] == 32 { path = path + 1 }
+    trim_end(path)
+    rest[i] = 0
+    trim_end(rest)
+    if path[0] == 0 {
+        print("echo TEXT > FILE needs the file's name.")
+        return 0
+    }
+    save_text("echo", path, rest, append)
     return 0
 }
 
@@ -113,6 +315,7 @@ fn cmd_mem() {
     print("Physical memory: {free / mib} MiB free of {total / mib} MiB")
     print("Pages (4 KiB):   {pmm_free_pages()} free, {pmm.used_pages} in use, {pmm.total_pages} in all")
     print("Kernel heap:     {heap.blocks} blocks, {heap.in_use} bytes in use, {heap.pages} pages")
+    print("Files:           {fs.nodes} folders and files, {fs.bytes} bytes (kept in memory)")
     return 0
 }
 
