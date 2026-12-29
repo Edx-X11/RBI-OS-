@@ -1,0 +1,185 @@
+// Runs on Linux: the desktop's parts with no screen. The mouse's packets, the terminal's grid, drawing into a
+// picture kept in a buffer here, and the window manager driven by made-up clicks.
+import "../../kernel/os.rbis"
+
+let bitmap = reserve(64)
+let arena_raw = reserve(257 * 4096)
+let picture = reserve(1024 * 640 * 4)
+let row_text = reserve(96)
+
+const W = 1024
+const H = 640
+
+fn hex(v) {
+    put_hex(v)
+    puts(" ")
+    return 0
+}
+
+fn term_row(r) -> *mut u8 {
+    let t = row_text as *mut u8
+    for c in 0..<term.cols { t[c] = term_char_at(c, r) }
+    t[term.cols] = 0
+    return t
+}
+
+fn say(s: string) {
+    var i = 0
+    while s[i] != 0 {
+        term_putc(s[i])
+        i += 1
+    }
+    return 0
+}
+
+fn click(x, y) {
+    wm_mouse(x, y, MOUSE_LEFT)
+    wm_mouse(x, y, 0)
+    return 0
+}
+
+fn where(i) {
+    let w = win(i)
+    print("  {win_title(i)}: at {w.x},{w.y}, {w.w} by {w.h}, open {w.open}, on top {wm_top() == i}")
+    return 0
+}
+
+@entry
+fn main() {
+    let arena = ((arena_raw as u64) + 4095) & ~4095
+    pmm_setup(256, bitmap)
+    pmm_free_range(4096, 255 * 4096)
+    pmm.hhdm = arena
+    fs_init()
+    programs_install()
+    clock.boot_unix = 1798569000        // 2026-12-29 18:30:00 UTC
+
+    // --- the mouse ---
+    mouse_limits(W, H)
+    print("mouse starts in the middle:", mouse.x, mouse.y)
+    mouse_packet(0x08, 10, 5)
+    print("right 10, up 5:", mouse.x, mouse.y)
+    mouse_packet(0x38, 246, 251)            // both signs set: -10 and -5
+    print("left 10, down 5:", mouse.x, mouse.y)
+    mouse_packet(0x09, 0, 0)
+    print("left button:", mouse.buttons, "; packets", mouse.packets)
+    print("a packet with an overflow bit is dropped:", mouse_packet(0x48, 100, 100), mouse.x, mouse.y)
+    for i in 0..<20 { mouse_packet(0x18, 129, 0) }
+    for i in 0..<20 { mouse_packet(0x08, 0, 127) }
+    print("pushed far up and left, it stops at the corner:", mouse.x, mouse.y)
+    for i in 0..<20 { mouse_packet(0x28, 127, 129) }
+    print("and far down and right:", mouse.x, mouse.y)
+    mouse_limits(W, H)
+    mouse_byte(0x00)                        // a stray byte that can't start a packet: skipped
+    mouse_byte(0x08)
+    mouse_byte(3)
+    mouse_byte(4)
+    print("after a stray byte the stream is found again:", mouse.x, mouse.y)
+
+    // --- the terminal's grid ---
+    term_resize(20, 5)
+    say("hello\nwrap: abcdefghijklmnopqrstuvwxyz\n")
+    print("row 0: [{term_row(0)}]")
+    print("row 1: [{term_row(1)}]")
+    print("row 2: [{term_row(2)}]")
+    say("typo")
+    term_putc(8)
+    term_putc(8)
+    say("ed\n1\n2\n3")
+    print("after more lines than fit, the top is: [{term_row(0)}] and the bottom: [{term_row(4)}]; next goes at", term.col, term.row)
+    set_fg(ROSE_GREEN)
+    say("g")
+    puts("colours are kept per character: ")
+    hex((term_colors as *mut u32)[4 * TERM_MAX_COLS + 1])
+    set_fg(ROSE_TEXT)
+    say("\e[2J\e[H")
+    print("; after a clear: [{term_row(4)}] at", term.col, term.row)
+
+    // --- drawing ---
+    gfx_setup(picture, W, H)
+    gfx_fill(0, 0, W, H, 0x111111)
+    gfx_fill(-10, -10, 20, 20, 0xFF0000)
+    gfx_fill(W - 5, H - 5, 50, 50, 0x00FF00)
+    puts("fills are cut at the edges: ")
+    hex(gfx_pixel(9, 9))
+    hex(gfx_pixel(10, 10))
+    hex(gfx_pixel(W - 1, H - 1))
+    hex(gfx_pixel(W - 6, H - 6))
+    print("; off the picture reads", gfx_pixel(-1, 5), gfx_pixel(W, 5))
+    gfx_gradient(100, 100, 10, 101, 0x000000, 0xC86432)
+    puts("a shade from black to 0xc86432, top, middle, bottom: ")
+    hex(gfx_pixel(100, 100))
+    hex(gfx_pixel(105, 150))
+    hex(gfx_pixel(109, 200))
+    print("")
+    let wide = gfx_text("Hi", 300, 300, 0xFFFFFF, 2)
+    var lit = 0
+    for y in 300..<316 {
+        for x in 300..<332 { lit += 1 if gfx_pixel(x, y) == 0xFFFFFF }
+    }
+    print("\"Hi\" at twice the size is", wide, "wide and lights", lit, "pixels; nothing lands outside:", gfx_pixel(299, 300) == 0x111111, gfx_pixel(332, 300) == 0x111111)
+
+    // --- the window manager ---
+    wm_layout(W, H)
+    print("layout on a {W} by {H} screen: terminal of {term.cols} by {term.rows}")
+    where(WIN_TERM)
+    where(WIN_FILES)
+    where(WIN_ABOUT)
+    wm_draw()
+    puts("drawn: wallpaper top ")
+    hex(gfx_pixel(W - 1, 0))
+    puts("Start button ")
+    hex(gfx_pixel(50, H - 20))
+    puts("terminal title ")
+    hex(gfx_pixel(win(WIN_TERM).x + 200, win(WIN_TERM).y + 14))
+    puts("terminal body ")
+    hex(gfx_pixel(win(WIN_TERM).x + 200, win(WIN_TERM).y + 200))
+    print("")
+
+    click(20, H - 10)
+    wm_draw()
+    let menu_top = H - TASKBAR_H - (MENU_ITEMS * MENU_ITEM_H + 44)
+    puts("the menu is drawn: ")
+    hex(gfx_pixel(100, menu_top + 100))
+    print("; open", wm.menu)
+    click(60, menu_top + 42 + 1 * MENU_ITEM_H + 10)
+    where(WIN_FILES)
+    let f = win(WIN_FILES)
+    let list_top = f.y + TITLE_H + 34
+    click(f.x + 30, list_top + 5)                           // the first row: bin/
+    click(f.x + 30, list_top + 5)                           // now the first row is ..
+    click(f.x + 30, list_top + FILE_ROW_H + 5)              // the second row at the top: etc/
+    click(f.x + 30, list_top + FILE_ROW_H + 5)              // .. then motd: the second row is motd
+    wm_draw()
+    print("  the picked row is lit:", gfx_pixel(f.x + 300, list_top + FILE_ROW_H + 2) == HILITE)
+
+    wm_mouse(f.x + 100, f.y + 10, MOUSE_LEFT)               // take the title bar...
+    wm_mouse(f.x + 100 - 250, f.y + 10 + 120, MOUSE_LEFT)   // ...drag...
+    wm_mouse(f.x + 100, f.y + 10, 0)                        // ...let go
+    wm_mouse(f.x + 100, f.y + 10, MOUSE_LEFT)
+    wm_mouse(5000, 5000, MOUSE_LEFT)
+    wm_mouse(5000, 5000, 0)
+    wm_mouse(f.x + 20, f.y + 10, MOUSE_LEFT)
+    wm_mouse(-5000, -5000, MOUSE_LEFT)
+    wm_mouse(0, 0, 0)
+
+    click(START_W + 8 + 20, H - 10)                         // the first taskbar button: the terminal
+    where(WIN_TERM)
+    click(win(WIN_TERM).x + win(WIN_TERM).w - 10, win(WIN_TERM).y + 10)
+    where(WIN_TERM)
+    click(20, H - 10)
+    click(600, 300)
+    print("a click away from the menu closes it:", wm.menu == 0)
+    click(20, H - 10)
+    click(60, menu_top + 42 + 0 * MENU_ITEM_H + 10)
+    where(WIN_TERM)
+    click(20, H - 10)
+    click(60, menu_top + 42 + 2 * MENU_ITEM_H + 10)
+    wm_draw()
+    where(WIN_ABOUT)
+    click(20, H - 10)
+    click(60, menu_top + 42 + 3 * MENU_ITEM_H + 10)
+    print("leaving was asked for:", wm.quit)
+    print("draws:", wm.draws)
+    return 0
+}

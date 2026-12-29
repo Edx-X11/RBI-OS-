@@ -515,38 +515,51 @@ fn tty_poll() {
     return 0
 }
 
-// Runs tasks until none are left: picks the next ready one, puts it on the CPU, and gets control back when the
-// timer interrupts it or it waits or ends. With every task waiting, the CPU sleeps until the next interrupt.
-fn sched_run() {
-    tty_reset()
-    shell_cwd = fs.cwd                  // the shell's own folder, put back when the tasks are done
-    loop {
-        tty_poll()
-        sched_wake_sleepers()
-        let i = sched_pick()
-        if i < 0 {
-            break if sched.live == 0
-            asm!("sti; hlt")
-            continue
-        }
-        cli()
-        task_fetch(i)
-        sched.last = i
-        sched.switches += 1
-        wrmsr(MSR_FS_BASE, proc.fs_base)
-        write_cr3(proc.space)
-        fpu_load(fpu_area(i))
-        user_resume(task_frame(i), addr(user_saved_rsp))
-        write_cr3(vm.kernel_tables)
-        sched.current = MAX_TASKS
-        sti()
+// One turn of the scheduler: wakes sleepers whose time has come, then puts the next ready task on the CPU and
+// gets control back when the timer interrupts it or it waits or ends. With every task waiting, the CPU sleeps
+// until the next interrupt instead. False when there was no task to run.
+fn sched_step() {
+    sched_wake_sleepers()
+    let i = sched_pick()
+    if i < 0 {
+        asm!("sti; hlt")
+        return false
     }
+    cli()
+    task_fetch(i)
+    sched.last = i
+    sched.switches += 1
+    wrmsr(MSR_FS_BASE, proc.fs_base)
+    write_cr3(proc.space)
+    fpu_load(fpu_area(i))
+    user_resume(task_frame(i), addr(user_saved_rsp))
+    write_cr3(vm.kernel_tables)
+    sched.current = MAX_TASKS
+    sti()
+    return true
+}
+
+// Tidies up once the last task has ended.
+fn sched_finish() {
     sched.current = MAX_TASKS
     fs.cwd = shell_cwd
     shell_cwd = 0
     wrmsr(MSR_FS_BASE, 0)
     sti()
     for i in 0..<MAX_TASKS { task_slot(i).state = TASK_FREE }     // zombies nobody asked about
+    return 0
+}
+
+// Runs tasks until none are left.
+fn sched_run() {
+    tty_reset()
+    shell_cwd = fs.cwd                  // the shell's own folder, put back when the tasks are done
+    loop {
+        tty_poll()
+        break if sched.live == 0
+        sched_step()
+    }
+    sched_finish()
     return 0
 }
 

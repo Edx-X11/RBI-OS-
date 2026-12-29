@@ -32,7 +32,7 @@ fstat: 0 size 17 mode 33188 of the screen: 0 8592
 open a missing file: -2 create under a missing folder: -2 a path at address 0: -14
 open a folder to write: -21 to read: 3 chdir: 0 getcwd: 5
 mkdir: 0 again: -17 rmdir: 0 openat here: -2 is /tmp/made gone: true
-list /bin: true names, the first is cat; then the end: 0 ; of a file: -20
+list /bin: true names, the first is chello; then the end: 0 ; of a file: -20
 remove a file that is open: -16 (EBUSY); one that isn't: 0; the folder a task is in: -16
 files open at once: 12 then: -24
 heap starts just past the program: true grow: 10000 usable: true page after: 0

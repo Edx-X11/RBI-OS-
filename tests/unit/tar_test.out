@@ -1,0 +1,28 @@
+/etc/motd: 89 bytes: Welcome to the RBI Kernel. Files live in
+octal 0000644: 420 ; 00000002734 with spaces before: 1500 ; empty: 0
+archive of 20480 bytes, whole blocks: true
+unpacked: files 7, folders made 13, bytes 1601, left out 4, damaged 0
+/etc: a folder holding 2
+/etc/hello.txt: 23 bytes: hello from the archive
+/etc/motd: 25 bytes: a new message of the day
+/bin/tool: 1500 bytes: 
+  its 1500 bytes (three blocks) are right: true
+/deep/a/b/c.txt: 33 bytes: no folder entries came before me
+/empty: 0 bytes: 
+/dot/file: 4 bytes: dot
+/folder-number-0/folder-number-1/folder-number-2/folder-number-3/folder-number-4/folder-number-5/folder-number-6/folder-number-7/far.txt: 16 bytes: a long way down
+left out, as they should be:
+/link: not there
+/escape: not there
+/a-name-that-is-far-too-long-for-this-filesystem.txt: not there
+/dev: not there
+unpacked again over itself: files 7, folders made 0, bytes 1601, left out 4, damaged 0
+  nothing new was made: true
+a header changed after the archive was made: files 0, folders made 0, bytes 0, left out 0, damaged 1
+/etc/hello.txt: not there
+cut off in the middle of a file: files 1, folders made 0, bytes 23, left out 0, damaged 1
+nothing at all: files 0, folders made 0, bytes 0, left out 0, damaged 0
+an empty archive (two empty blocks): files 0, folders made 0, bytes 0, left out 0, damaged 0
+4096 letter As: files 0, folders made 0, bytes 0, left out 0, damaged 1
+a size that runs past the end: files 0, folders made 0, bytes 0, left out 0, damaged 1
+names: ends with .tar: true false false

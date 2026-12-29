@@ -1,0 +1,11 @@
+Welcome to the RBI Kernel.
+
+This file came from the boot disk: an archive that Limine loaded into memory with the kernel, and the kernel
+unpacked into / when it started. The programs in /bin came the same way.
+
+Things to try:
+  hello            a program written in RBIScript
+  sh               a shell with pipes: hello | wc
+  tasks            several programs at once
+  date             the date and time
+  help             everything the kernel's own shell can do

@@ -1,0 +1,155 @@
+// kernel/gfx.rbis: drawing. A picture of the whole screen is built in memory (the back buffer) and then copied to
+// the screen in one go, so nothing is ever seen half-drawn. (BSD-2-Clause)
+
+struct Gfx {
+    pixels: u64,        // the back buffer: width * height pixels of 32 bits, 0xRRGGBB
+    width: u64,
+    height: u64,
+    ok: u64
+}
+
+var gfx = Gfx { pixels: 0, width: 0, height: 0, ok: 0 }
+
+// Stores one 32-bit value `count` times (rep stosd).
+@naked
+fn fill32(to, count, value) {
+    asm!("mov rcx, rsi; mov rax, rdx; cld")
+    asm!(".byte 0xf3, 0xab")
+    asm!("ret")
+}
+
+// Copies `count` 32-bit values (rep movsd).
+@naked
+fn copy32(to, from, count) {
+    asm!("mov rcx, rdx; cld")
+    asm!(".byte 0xf3, 0xa5")
+    asm!("ret")
+}
+
+// Draws into a buffer the caller owns (the unit tests use this).
+fn gfx_setup(pixels, width, height) {
+    gfx.pixels = pixels
+    gfx.width = width
+    gfx.height = height
+    gfx.ok = 1
+    return 0
+}
+
+// A back buffer the size of the screen, from the page allocator. False if there's no screen or no memory.
+fn gfx_init() {
+    return true if gfx.ok == 1
+    return false if !screen.ok
+    let pages = (screen.width * screen.height * 4 + PAGE_SIZE - 1) / PAGE_SIZE
+    let phys = pmm_alloc_run(pages)
+    return false if phys == 0
+    gfx_setup(phys + pmm.hhdm, screen.width, screen.height)
+    return true
+}
+
+// A filled rectangle. Any part off the picture is left out, so callers needn't check.
+fn gfx_fill(x, y, w, h, color) {
+    return 0 if gfx.ok == 0
+    var x0 = x
+    var y0 = y
+    var x1 = x + w
+    var y1 = y + h
+    if x0 < 0 { x0 = 0 }
+    if y0 < 0 { y0 = 0 }
+    if x1 > gfx.width { x1 = gfx.width }
+    if y1 > gfx.height { y1 = gfx.height }
+    return 0 if x1 <= x0 or y1 <= y0
+    var row = y0
+    while row < y1 {
+        fill32(gfx.pixels + (row * gfx.width + x0) * 4, x1 - x0, color)
+        row += 1
+    }
+    return 0
+}
+
+// The outline of a rectangle, one pixel thick.
+fn gfx_frame(x, y, w, h, color) {
+    gfx_fill(x, y, w, 1, color)
+    gfx_fill(x, y + h - 1, w, 1, color)
+    gfx_fill(x, y, 1, h, color)
+    gfx_fill(x + w - 1, y, 1, h, color)
+    return 0
+}
+
+// One colour channel of a blend: `a` at step 0, `b` at step `steps`.
+fn gfx_mix(a, b, step, steps) { return (a * (steps - step) + b * step) / steps }
+
+// A colour between two colours.
+fn gfx_blend(top, bottom, step, steps) {
+    let r = gfx_mix((top >> 16) & 255, (bottom >> 16) & 255, step, steps)
+    let g = gfx_mix((top >> 8) & 255, (bottom >> 8) & 255, step, steps)
+    let b = gfx_mix(top & 255, bottom & 255, step, steps)
+    return (r << 16) | (g << 8) | b
+}
+
+// A rectangle that shades from one colour at the top to another at the bottom.
+fn gfx_gradient(x, y, w, h, top, bottom) {
+    return 0 if h <= 0
+    let steps = h > 1 ? h - 1 : 1
+    for row in 0..<h { gfx_fill(x, y + row, w, 1, gfx_blend(top, bottom, row, steps)) }
+    return 0
+}
+
+// One character of the 8x8 font, `scale` pixels per dot. Each run of dots in a row is one fill.
+fn gfx_glyph(ch, x, y, color, scale) {
+    let bits = font_lookup(ch)
+    return 0 if bits == 0
+    for row in 0..<8 {
+        let line = (bits >> ((7 - row) * 8)) & 0xFF
+        continue if line == 0
+        var col = 0
+        while col < 8 {
+            if ((line >> (7 - col)) & 1) == 0 {
+                col += 1
+                continue
+            }
+            var end = col
+            while end < 8 and ((line >> (7 - end)) & 1) == 1 { end += 1 }
+            gfx_fill(x + col * scale, y + row * scale, (end - col) * scale, scale, color)
+            col = end
+        }
+    }
+    return 0
+}
+
+// Text, left to right. Returns how wide it came out.
+fn gfx_text(s: *u8, x, y, color, scale) {
+    var i = 0
+    while s[i] != 0 {
+        gfx_glyph(s[i], x + i * 8 * scale, y, color, scale)
+        i += 1
+    }
+    return i * 8 * scale
+}
+
+fn gfx_text_width(s: *u8, scale) { return str_len(s) * 8 * scale }
+
+// The colour at a point of the back buffer (0 off the picture).
+fn gfx_pixel(x, y) {
+    return 0 if gfx.ok == 0 or x < 0 or y < 0 or x >= gfx.width or y >= gfx.height
+    return ((gfx.pixels + (y * gfx.width + x) * 4) as *mut u32)[0]
+}
+
+// Copies part of the back buffer to the screen.
+fn gfx_present(x, y, w, h) {
+    return 0 if gfx.ok == 0 or !screen.ok
+    var x0 = x
+    var y0 = y
+    var x1 = x + w
+    var y1 = y + h
+    if x0 < 0 { x0 = 0 }
+    if y0 < 0 { y0 = 0 }
+    if x1 > gfx.width { x1 = gfx.width }
+    if y1 > gfx.height { y1 = gfx.height }
+    return 0 if x1 <= x0 or y1 <= y0
+    var row = y0
+    while row < y1 {
+        copy32(screen.address + row * screen.pitch + x0 * 4, gfx.pixels + (row * gfx.width + x0) * 4, x1 - x0)
+        row += 1
+    }
+    return 0
+}

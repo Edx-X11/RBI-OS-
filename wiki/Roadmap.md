@@ -26,6 +26,10 @@
   `clock_gettime`); programs get `PATH` and `HOME`, and `execve` passes the environment on.
 - **Hardening:** `stress` tries to break the kernel from a program and can't; a program's fault is reported to
   its parent as the signal Linux would send (SIGSEGV, SIGILL, SIGFPE).
+- **The desktop (0.7):** `desktop` at the prompt: windows you can drag, a taskbar with a Start menu and a clock,
+  a terminal running `sh`, a file browser, a PS/2 mouse. See [[The Desktop|Desktop]]. `[PASS] desktop`
+- **The boot disk (0.6):** programs and files come from a tar archive that Limine loads with the kernel and the
+  kernel unpacks into `/` at boot; adding a file to the system is putting it under `disk/`. `[PASS] bootdisk`
 - **Userland (0.5):** a shell that is a program (`sh`, with pipes and redirection) and `ls`, `cat`, `wc`, `echo`, all in
   Ring 3. Ctrl+C stops the program the shell is running, not the shell. `[PASS] userland`
 - **Shell:** the `rbi>` shell and its eighteen commands, with `ls`, `cd`, `cat`, `mkdir`, `rm`, `echo TEXT > FILE`
@@ -47,10 +51,13 @@ Each step boots in QEMU and proves itself with a `[PASS]` check on the serial po
 3. ~~Tasks~~ **done in 0.4.** `[PASS] sched`. Still to come here: signals a program can catch (ignoring one
    works), copy-on-write
    `fork`, threads, and running things in the background from the shell (`&`, `|`).
-4. **Programs from the boot disk.** Limine loads a ustar archive and the kernel unpacks it into `/`, in place of
-   building programs into the kernel image as 0.3 does. A static BusyBox would give the usual Unix commands.
-5. **A desktop of its own.** A PS/2 mouse, a compositor with windows you can drag, a taskbar with a Start menu
-   and a clock, a terminal window and a file browser, in E_DX Rose, in the classic style of early-2000s desktops.
+4. ~~Programs from the boot disk~~ **done in 0.6.** Limine loads `disk.tar` with the kernel and the kernel unpacks
+   it into `/`. `[PASS] bootdisk`. Still to come here: a static BusyBox for the usual Unix commands (it needs
+   more system calls, and files bigger than 1 MiB).
+5. **A desktop of its own.** The first part is in (0.7): a PS/2 mouse, windows you can drag, a taskbar with a
+   Start menu and a clock, a terminal window running `sh`, and a file browser, in E_DX Rose. `[PASS] desktop`.
+   Still to come: programs opening windows of their own (shared memory with the screen, and events sent to
+   programs), more than one terminal, resizing, and starting straight into the desktop.
 6. **Hardware.** PCI, then disks (AHCI/NVMe) so files survive a restart, with a FAT or ext2 filesystem; USB
    keyboards and mice; a network card and a TCP/IP stack (FreeBSD's is the model, and may be ported).
 7. **The long road.** Dynamic linking and a C library so ordinary Linux programs run, graphics drivers, sound.

@@ -60,7 +60,8 @@ I was started as "clib" with 1 argument.
 | Ctrl+C | stops what is running (from the keyboard or a serial terminal). In `sh` it stops the program `sh` is running and leaves you at `rbi$`. Pressed twice within a second, it stops everything, `sh` included |
 | Ctrl+D | on an empty line: tells a program reading the keyboard that the input has ended |
 
-These programs are built into the kernel image and put in `/bin` when it starts:
+These programs are on the **boot disk** and are in `/bin` once the kernel has started (see "Where programs come
+from" below):
 
 | Program | Written in | What it shows |
 |---|---|---|
@@ -72,6 +73,21 @@ These programs are built into the kernel image and put in `/bin` when it starts:
 | `clib`, `clibpie` | C with the **musl** C library (`user/libc/clib.c`) | an ordinary C program: `printf` with floating point, `malloc` of 500 blocks and of 3 MiB, `qsort`, files through `fopen`/`fgets`, `opendir`, `fork` with a pipe and `waitpid`, `usleep`, `execlp`. `clib` is linked at fixed addresses, `clibpie` as a static position-independent program. Only in images built where `musl-gcc` is installed (the releases are) |
 | `stress` | C (`user/stress.c`) | tries to break the kernel from Ring 3: takes all the memory, fills a file to its limit, uses up the file descriptors, runs children that overflow their stack, run a kernel-only instruction, read and jump into the kernel's memory, write over their own code and divide by zero, and makes every system call number from 0 to 400 with nonsense arguments. It passes when the kernel is still standing and has taken everything back |
 | `tasks` | C (`user/tasks.c`) | several tasks at once: `fork`, `wait`, pipes both ways, 100,000 bytes through a 4 KiB pipe, `exec` with its output read through a pipe, sleeping, a child that spins for ever being interrupted by the timer, three tasks doing floating point at once, and filling the task table |
+
+## Where programs come from
+
+The kernel can't read a disk yet: it has no disk driver. But the bootloader can. Next to the kernel on the boot
+image sits one archive, `disk.tar`, and Limine loads it into memory with the kernel. When the kernel starts it
+unpacks the archive into `/` (`kernel/tar.rbis`), and from then on `/bin/sh` is a file like any other.
+
+`sh build.sh` makes the archive: every program in `user/` goes in as `bin/NAME`, and everything under `disk/` in
+the repository goes in as it is (`disk/etc/welcome` becomes `/etc/welcome`). To add a file to the system, put it
+under `disk/`.
+
+Two small programs, `hello` and `chello`, are also built into the kernel itself, so a kernel started without its
+disk still has something to run, and says so in its boot messages.
+
+Nothing is written back: files changed while the kernel runs live in memory and are gone at the next start.
 
 ## What "outside the kernel" means
 
@@ -168,7 +184,7 @@ rbis build user/hello.rbis --target linux -o hello     # runs on Linux as it is.
 ```
 
 Put the source in `user/` and build the kernel: `tools/embed-programs.py` builds everything in `user/` (`.rbis`
-with rbis, `.c` with gcc as a static program with no C library) and the kernel puts them in `/bin` at boot.
+with rbis, `.c` with gcc as a static program with no C library) and puts it on the boot disk as `/bin/NAME`.
 
 In C there are two ways:
 
@@ -199,8 +215,9 @@ makes programs that need such a CPU. On an older one the kernel stops them with 
 - **Static programs only.** No shared libraries (no dynamic loader yet). Programs linked against **musl** run;
   glibc's static programs haven't been tried and are close to the 1 MiB a file can hold, which is also the
   largest program.
-- **Programs come from the kernel image.** There is no disk driver yet, and files (including what programs
-  write) live in memory until the machine restarts.
+- **The boot disk is read once, into memory.** There is no disk driver yet, so files (including what programs
+  write) live in memory until the machine restarts, and the archive has to fit in memory with room to spare.
+  It holds plain files and folders only: links and devices in it are left out, as are names over 27 characters.
 - **Random numbers are weak.** `getrandom` mixes the CPU's cycle counter into a small generator. It's fine for
   hash seeds; don't make keys with it.
 - **AVX only where the CPU has it.** Each task has its own floating point and vector registers, saved and put

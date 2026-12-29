@@ -67,6 +67,11 @@ What it does today:
 - **A C library**: ordinary C programs linked against musl run unchanged (`printf`, `malloc`, `fopen`, `fork`),
   at fixed addresses or as static position-independent programs. Each task keeps its own floating point
   registers (SSE, and AVX where the CPU has it).
+- **A desktop**: type `desktop` for windows you can drag, a taskbar with a Start menu and a clock, a terminal
+  running `sh` and a file browser, with a PS/2 mouse. The windows are the kernel's own so far; programs still
+  talk through the terminal.
+- **A boot disk**: the programs and files arrive as one tar archive that Limine loads with the kernel; the kernel
+  unpacks it into `/` when it starts. (It can't read a disk itself yet.)
 - **Userland**: `sh`, a shell that is itself a program in Ring 3, with `hello | wc`, `> FILE` and `< FILE`; and
   `ls`, `cat`, `wc` and `echo`.
 - **Shell**: `run FILE`, `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo` (with `>` and `>>`), `ls`, `cd`, `pwd`, `cat`,
@@ -134,12 +139,14 @@ booting it on BIOS and UEFI.
 | `kernel/pmm.rbis` | the physical memory manager |
 | `kernel/heap.rbis` | the kernel heap: `kmalloc`, `kfree`, `krealloc` |
 | `kernel/fs.rbis` | the in-memory filesystem: folders, files and paths |
+| `kernel/tar.rbis` | unpacks the boot disk (a tar archive Limine loads) into `/` |
 | `kernel/gdt.rbis` | the segment table with Ring 3's segments, and the TSS |
 | `kernel/vm.rbis` | page tables: an address space per program |
 | `kernel/elf.rbis` | loads a program file (static ELF64) |
 | `kernel/proc.rbis` | the `syscall` entry, stepping into Ring 3 and out again |
 | `kernel/task.rbis` | tasks, the scheduler, pipes and the terminal |
 | `kernel/syscall.rbis` | the system calls, with Linux's numbers |
+| `kernel/gfx.rbis`, `kernel/mouse.rbis`, `kernel/term.rbis`, `kernel/wm.rbis` | the desktop: drawing, the PS/2 mouse, the terminal's grid, and the windows, taskbar and Start menu |
 | `kernel/shell.rbis` | the `rbi>` prompt and its commands |
 | `user/` | the programs put in `/bin`: `hello.rbis`, `chello.c`, `crash.rbis`, `tasks.c`, `sh.c`, `ls.c`, `cat.c`, `wc.c`, `echo.c` (and `rbi.h`, which they share) |
 
@@ -147,7 +154,7 @@ booting it on BIOS and UEFI.
 
 The kernel is being built into its own ecosystem, a step at a time, each proven in QEMU before the next:
 programs outside the kernel with Linux's system call numbers (0.3), several tasks at once (0.4), and a Ring 3 shell
-and C library support (0.5) are in; next come programs loaded from the boot disk, a dynamic loader, then a desktop of
+and C library support (0.5), programs loaded from the boot disk (0.6) and the first part of a desktop (0.7) are in; next come windows for programs, a dynamic loader, and more of the desktop of
 its own (mouse, windows, taskbar, Start menu), and disks, USB and networking. The full list, in order, is in the
 [Roadmap](https://github.com/Edx-X11/RBI-OS-/wiki/Roadmap).
 

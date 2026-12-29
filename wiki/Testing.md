@@ -17,6 +17,8 @@ linux`, so they run as ordinary programs. Each prints what it does, and `tests/r
 | `vm_test` | page tables on a made-up 256-page machine: address spaces kept apart, read-only and writable pages, copying in and out of a program's memory, running out, everything freed; and the segment table's entries |
 | `proc_test` | loading programs and answering system calls on a made-up 1024-page machine: files that aren't programs (text, 32-bit, ARM, segments in the kernel's half), the first stack and arguments, then some sixty system calls through the real dispatcher: files, `brk`, `mmap`, bad pointers, a full file table, and loading with memory nearly full |
 | `task_test` | several tasks on a made-up 2048-page machine, with the test playing the timer: `fork` and separate memory, a pipe between parent and child (waiting, waking, end of input, a full pipe, `EPIPE`), `dup2`, `wait4` and exit codes, `execve` with arguments, sleeping until a tick, whose turn is next, `kill`, a full task table, typed lines and Ctrl+D, Ctrl+C, and every page and heap block given back |
+| `desktop_test` | the desktop with no screen: mouse packets (signs, overflow, the edges, a lost byte), the terminal's grid (wrapping, scrolling, Backspace, colours, clear), drawing into a picture in memory (clipping, shades, text), and the window manager driven by made-up clicks (the Start menu, opening and closing, the file browser, dragging, which window is in front) |
+| `tar_test` | unpacking a tar archive into the filesystem: folders, files over several blocks, an empty file, paths that need the header's prefix field, a file that replaces one already there; links, devices, `..` and over-long names left out; and damaged archives (a changed header, cut off mid-file, a size past the end, not a tar at all) stopped cleanly |
 | `rtc_test` | the clock: dates to seconds since 1970 and back (leap days, 30,000 moments there and back), the chip's BCD and binary, 12- and 24-hour formats, and nonsense refused |
 | `shell_test` | every command's output, unknown commands, extra spaces, backspace, £ in a line |
 
@@ -35,6 +37,9 @@ answers from the serial port. It checks:
   (a C program linked against musl), each checking itself and printing how many checks passed
 - `stress`, a program that tries to break the kernel (all the memory, a full file, no descriptors left, six
   kinds of fault, 4,000 nonsense system calls), after which ordinary programs must still run
+- the desktop: `desktop` is typed, then QEMU's PS/2 mouse is moved and clicked: the Start menu, the file
+  browser, dragging a window to an exact place, leaving again. Screenshots are checked for the wallpaper, the
+  taskbar, the windows and the terminal's text
 - both kinds of CPU: the UEFI run uses the fullest CPU QEMU emulates (with AVX), the BIOS run QEMU's plain
   default (SSE only), so both ways of keeping a task's floating point registers are booted. Where the musl the
   image was built with needs a newer CPU than the plain one, `clib` is reported as `[SKIP]` on that run

@@ -33,6 +33,8 @@ GUIDE = [  # (wiki file, page, nav title, description, group)
      "The rbi> shell's commands, typing, the UK and US keyboard layouts, the serial port and kernel panics.", "Learn"),
     ("Programs.md", "programs.html", "Programs",
      "Programs run outside the RBI Kernel, in Ring 3, with Linux's system call numbers: what runs, how, and the limits.", "Learn"),
+    ("Desktop.md", "desktop.html", "The desktop",
+     "The RBI Kernel's desktop: windows you can drag, a taskbar with a Start menu, a terminal and a file browser.", "Learn"),
     ("How-It-Works.md", "how-it-works.html", "How it works",
      "From power-on to the prompt: Limine, the screen, interrupts, the timer, the keyboard, memory and the shell.", "The RBI Kernel"),
     ("Writing-Kernel-Code.md", "writing-code.html", "Writing kernel code",

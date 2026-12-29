@@ -38,6 +38,12 @@ sed -i -E 's|^/(\+?)CachyOS[[:space:]]*$|/\1RBI OS|' "$conf"
 if [ -f "$kernel_src" ] && ! grep -q '^/RBI Kernel' "$conf"; then
     install -D -m 0644 "$kernel_src" "$esp/rbi-kernel.elf"
     printf '\n/RBI Kernel (the bare-metal RBIScript shell)\n    comment: RBI OS: the RBI Kernel, written in RBIScript. Type help at its prompt.\n    protocol: limine\n    path: boot():/rbi-kernel.elf\n' >> "$conf"
+    # Its boot disk (the programs it unpacks into /bin), when the package ships one: Limine loads it with the kernel.
+    disk_src="$(dirname "$kernel_src")/rbi-disk.tar"
+    if [ -f "$disk_src" ]; then
+        install -D -m 0644 "$disk_src" "$esp/rbi-disk.tar"
+        printf '    module_path: boot():/rbi-disk.tar\n' >> "$conf"
+    fi
 fi
 
 # Snapshots: CachyOS's installer usually sets these up already.

@@ -1,0 +1,102 @@
+// Runs on Linux: unpacking a tar archive into the filesystem, on a made-up machine of 256 pages.
+import "../../kernel/os.rbis"
+import "tar_fixture.rbis"
+
+let bitmap = reserve(64)
+let arena_raw = reserve(257 * 4096)
+let copy = reserve(24576)
+let line = reserve(64)
+
+fn show(path: string) {
+    let node = fs_resolve(path)
+    if node == 0 {
+        print("{path}: not there")
+        return 0
+    }
+    let n = node as *mut FsNode
+    if n.kind == FS_DIR {
+        print("{path}: a folder holding", fs_count(node))
+        return 0
+    }
+    var len = n.size
+    if len > 40 { len = 40 }
+    memcpy(line, n.data as *mut u8, len)
+    for i in 0..<len {
+        if (line as *mut u8)[i] == 10 { (line as *mut u8)[i] = 0 }
+    }
+    (line as *mut u8)[len] = 0
+    print("{path}: {n.size} bytes: {line as *mut u8}")
+    return 0
+}
+
+fn stats(what: string) {
+    print("{what}: files {tar.files}, folders made {tar.folders}, bytes {tar.bytes}, left out {tar.skipped}, damaged {tar.damaged}")
+    return 0
+}
+
+@entry
+fn main() {
+    let arena = ((arena_raw as u64) + 4095) & ~4095
+    pmm_setup(256, bitmap)
+    pmm_free_range(4096, 255 * 4096)
+    pmm.hhdm = arena
+    fs_init()
+    show("/etc/motd")
+
+    print("octal 0000644:", tar_octal("0000644 ", 8), "; 00000002734 with spaces before:", tar_octal("  2734", 6), "; empty:", tar_octal("", 0))
+    print("archive of", TAR_FIXTURE.len, "bytes, whole blocks:", TAR_FIXTURE.len % 512 == 0)
+    tar_unpack(TAR_FIXTURE as *u8, TAR_FIXTURE.len)
+    stats("unpacked")
+    show("/etc")
+    show("/etc/hello.txt")
+    show("/etc/motd")
+    show("/bin/tool")
+    let tool = fs_resolve("/bin/tool") as *mut FsNode
+    var right = true
+    for i in 0..<1500 { right = false if (tool.data as *mut u8)[i] != i % 251 }
+    print("  its 1500 bytes (three blocks) are right:", right)
+    show("/deep/a/b/c.txt")
+    show("/empty")
+    show("/dot/file")
+    show("/folder-number-0/folder-number-1/folder-number-2/folder-number-3/folder-number-4/folder-number-5/folder-number-6/folder-number-7/far.txt")
+    print("left out, as they should be:")
+    show("/link")
+    show("/escape")
+    show("/a-name-that-is-far-too-long-for-this-filesystem.txt")
+    show("/dev")
+    let nodes = fs.nodes
+
+    tar_unpack(TAR_FIXTURE as *u8, TAR_FIXTURE.len)
+    stats("unpacked again over itself")
+    print("  nothing new was made:", fs.nodes == nodes)
+
+    // --- archives that are wrong ---
+    memcpy(copy, TAR_FIXTURE as *u8, TAR_FIXTURE.len)
+    let c = copy as *mut u8
+    c[512 + 3] = c[512 + 3] ^ 1                   // one bit of the second header's name: its checksum is now wrong
+    fs_remove("/etc/hello.txt")
+    tar_unpack(copy, TAR_FIXTURE.len)
+    stats("a header changed after the archive was made")
+    show("/etc/hello.txt")
+    c[512 + 3] = c[512 + 3] ^ 1
+    tar_unpack(copy, 512 * 4 + 100)
+    stats("cut off in the middle of a file")
+    tar_unpack(copy, 0)
+    stats("nothing at all")
+    memset(copy, 0, 2048)
+    tar_unpack(copy, 2048)
+    stats("an empty archive (two empty blocks)")
+    memset(copy, 65, 4096)
+    tar_unpack(copy, 4096)
+    stats("4096 letter As")
+    memcpy(copy, TAR_FIXTURE as *u8, 512)
+    memcpy(c + 124, "77777777777", 11)            // a size far past the end; fix the checksum so only the size is wrong
+    let sum = tar_checksum(copy)
+    for i in 0..<6 { c[148 + 5 - i] = 48 + ((sum >> (i * 3)) & 7) }
+    c[154] = 0
+    c[155] = 32
+    tar_unpack(copy, 512)
+    stats("a size that runs past the end")
+    print("names: ends with .tar:", name_ends_with("/boot/disk.tar", ".tar"), name_ends_with("/boot/disk.tar.gz", ".tar"), name_ends_with("tar", ".tar"))
+    return 0
+}

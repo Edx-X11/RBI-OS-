@@ -257,6 +257,13 @@ try:
     off = abs(calendar.timegm(tuple(int(x) for x in m.groups())) - time.time()) if m else None
     check(off is not None and off < 120, f"date is the real time (within {off:.0f} s of this machine's clock)" if off is not None else "date is the real time")
 
+    # The boot disk: an archive Limine loads with the kernel, unpacked into / at boot. /bin comes from it.
+    m = re.search(r"Boot disk: (\d+) files unpacked into / \((\d+) KiB\)\.", boot)
+    check(m is not None and int(m.group(1)) >= 13, f"bootdisk: the kernel unpacked its boot disk ({m.group(0) if m else 'no such line'})")
+    check("No boot disk archive" not in boot and "left out or damaged" not in boot, "bootdisk: nothing in it was left out or damaged")
+    run("cat /etc/welcome", "This file came from the boot disk", "bootdisk: a file from the disk's own folder is in /etc")
+    run("cat /home/readme.txt", "/home is yours", "bootdisk: and one in /home")
+
     # Programs: outside the kernel, in Ring 3, each in its own address space, asking through system calls.
     check("Programs run in Ring 3" in boot, "boot log: Ring 3 is set up and the programs are in /bin")
     run("ls /bin", re.compile(r"chello +\d+ bytes\s+(clib\w* +\d+ bytes\s+)*crash +\d+ bytes\s+echo +\d+ bytes\s+env +\d+ bytes\s+hello +\d+ bytes"), "/bin holds the programs")
@@ -376,6 +383,92 @@ try:
     free2 = re.search(r"Pages \(4 KiB\): +(\d+) free", after).group(1)
     check(free1 == free2, f"a program's memory is all given back when it ends ({free1} pages free before four runs, {free2} after)")
     print_small(*screenshot(f"{firmware}-programs"), f"{firmware}-programs")
+    # The desktop: windows, a Start menu, a terminal running sh, a file browser; driven with the keyboard and
+    # with QEMU's PS/2 mouse, and checked on the serial port (the desktop notes what it does there) and in screenshots.
+    def rgb(pixels, w, x, y):
+        at = (y * w + x) * 3
+        return (pixels[at] << 16) | (pixels[at + 1] << 8) | pixels[at + 2]
+
+    def count_colour(pixels, w, x0, y0, x1, y1, colour):
+        want = bytes([(colour >> 16) & 255, (colour >> 8) & 255, colour & 255])
+        return sum(1 for y in range(y0, y1) for x in range(x0, x1, 2) if pixels[(y * w + x) * 3:(y * w + x) * 3 + 3] == want)
+
+    start = len(log_text())
+    type_text("desktop\n")
+    log = wait_for(re.compile(r"\[desktop\] started \d+x\d+, terminal \d+x\d+ at \d+,\d+, mouse \d"), start, 40)
+    m = re.search(r"\[desktop\] started (\d+)x(\d+), terminal (\d+)x(\d+) at (\d+),(\d+), mouse (\d)", (log or "")[start:])
+    check(m is not None, "desktop: it starts (" + (m.group(0) if m else "no note on the serial port") + ")")
+    if m:
+        dw, dh, cols, rows, tx, ty, has_mouse = (int(v) for v in m.groups())
+        check(has_mouse == 1, "desktop: the PS/2 mouse answered")
+        check(wait_for("rbi$ ", start, 30) is not None, "desktop: sh, the Ring 3 shell, is running in the terminal window")
+        time.sleep(1.0)
+        shot, sw, sh_ = screenshot(f"{firmware}-desktop-start")
+        check((sw, sh_) == (dw, dh), f"desktop: it fills the screen ({dw}x{dh})")
+        check(rgb(shot, sw, sw - 1, 0) == 0x3B1F47, "desktop: the wallpaper is drawn (its top is plum)")
+        check(rgb(shot, sw, sw // 2, sh_ - 1) == 0x261E2E, "desktop: the taskbar runs along the bottom")
+        check(rgb(shot, sw, tx + 300, ty + 300) == 0x18131D, "desktop: the terminal window's body is where the desktop says it is")
+        before_text = count_colour(shot, sw, tx, ty + 28, tx + cols * 16, ty + 28 + rows * 18, 0xFDF7FA)
+        check(before_text > 40, f"desktop: the shell's greeting is drawn in the window ({before_text} text pixels sampled)")
+        run("hello", "in its own address space.\nrbi$ ", "desktop: typing reaches sh, and a program runs in the terminal window")
+        time.sleep(0.6)
+        shot, sw, sh_ = screenshot(f"{firmware}-desktop-hello")
+        after_text = count_colour(shot, sw, tx, ty + 28, tx + cols * 16, ty + 28 + rows * 18, 0xFDF7FA)
+        check(after_text > before_text + 200, f"desktop: the program's output is drawn too ({before_text} then {after_text} text pixels)")
+
+        pointer = [dw // 2, dh // 2]          # where the pointer is: the kernel starts it in the middle
+
+        def move_to(x, y):
+            while pointer[0] != x or pointer[1] != y:
+                dx = max(-100, min(100, x - pointer[0]))
+                dy = max(-100, min(100, y - pointer[1]))
+                hmp(f"mouse_move {dx} {dy}")
+                pointer[0] = max(0, min(dw - 1, pointer[0] + dx))
+                pointer[1] = max(0, min(dh - 1, pointer[1] + dy))
+                time.sleep(0.04)
+
+        def click_at(x, y, expect, what):
+            begin = len(log_text())
+            move_to(x, y)
+            time.sleep(0.15)
+            hmp("mouse_button 1")
+            time.sleep(0.15)
+            hmp("mouse_button 0")
+            got = wait_for(expect, begin, 20)
+            check(got is not None, what)
+            return (got or log_text())[begin:]
+
+        menu_top = dh - 40 - (5 * 34 + 44)
+        out_click = click_at(20, dh - 10, "[desktop] start menu opened", "desktop: a click on the Start button opens the Start menu")
+        check(f"[desktop] click at 20,{dh - 10}" in out_click, "desktop: the pointer was exactly where the mouse was moved to")
+        time.sleep(0.5)
+        shot, sw, sh_ = screenshot(f"{firmware}-desktop-menu")
+        check(rgb(shot, sw, 200, menu_top + 100) == 0x261E2E, "desktop: the Start menu is drawn above the Start button")
+        click_at(60, menu_top + 42 + 34 + 10, "[desktop] menu: Files", "desktop: picking Files in the Start menu opens the file browser")
+        fx, fy = dw - 420 - 40, 70
+        click_at(fx + 30, fy + 28 + 34 + 5, "[desktop] files: opened /bin", "desktop: a click on bin/ in the file browser opens /bin")
+        click_at(fx + 30, fy + 28 + 34 + 22 + 5, re.compile(r"\[desktop\] files: picked cat, \d+ bytes"), "desktop: a click on a file picks it")
+        begin = len(log_text())
+        move_to(fx + 100, fy + 10)
+        time.sleep(0.15)
+        hmp("mouse_button 1")
+        time.sleep(0.15)
+        move_to(fx + 100 - 230, fy + 10 + 140)
+        time.sleep(0.15)
+        hmp("mouse_button 0")
+        check(wait_for(f"[desktop] moved Files to {fx - 230},{fy + 140}", begin, 20) is not None,
+              f"desktop: dragging the file browser by its title bar moves it, to exactly {fx - 230},{fy + 140}")
+        time.sleep(0.6)
+        shot, sw, sh_ = screenshot(f"{firmware}-desktop")
+        check(rgb(shot, sw, fx - 230 + 200, fy + 140 + 200) in (0x18131D, 0x261E2E, 0x4A3757, 0xFDF7FA, 0xF472B6, 0x948999),
+              "desktop: the file browser is drawn at its new place, over the terminal")
+        print_small(shot, sw, sh_, f"{firmware}-desktop")
+        click_at(20, dh - 10, "[desktop] start menu opened", "desktop: the Start menu opens again")
+        click_at(60, menu_top + 42 + 3 * 34 + 10, "[desktop] left", "desktop: Leave the desktop goes back to the kernel's shell")
+        time.sleep(0.5)
+        run("echo back from the desktop", "\nback from the desktop\n", "desktop: and it takes commands")
+        check("KERNEL PANIC" not in log_text(), "desktop: no kernel panic")
+
     # UK layout: shift+2 is ", shift+3 is £, shift+' is @, the key by enter is #
     start = len(log_text())
     type_text("echo ")

@@ -20,6 +20,7 @@ RBI OS is RBIndustries' operating system. This repository holds two parts of it:
 | Memory | A page allocator over Limine's memory map, in 4 KiB pages, and a kernel heap: `kmalloc` and `kfree` for any size |
 | Files | A filesystem in memory: folders and files under `/`, with `ls`, `cd`, `cat`, `mkdir`, `rm` |
 | Programs | Code outside the kernel, in Ring 3, each in its own address space, using Linux's system call numbers; up to 16 at once, with `fork`, `exec` and pipes. See [[Programs]] |
+| Desktop | `desktop`: windows you can drag, a taskbar with a Start menu, a terminal and a file browser. See [[The Desktop|Desktop]] |
 | Shell | `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo`, `run`, `layout`, `clear`, `reboot`, the file commands, and any program in `/bin` by name |
 
 Everything is tested in QEMU, on BIOS and UEFI firmware, by a script that types into the shell. See [[Testing]].

@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Builds the programs in user/ and writes them into kernel/programs.rbis as byte tables, so the kernel can put
-them in /bin when it starts. (Until the kernel reads a disk, this is how programs get on board.)
+"""Builds the programs in user/ and gets them to the kernel two ways:
+
+  * the boot disk (--disk OUT.tar): a tar archive of /bin with every program, plus the files under disk/. Limine
+    loads it into memory with the kernel, and the kernel unpacks it into / when it starts.
+  * kernel/programs.rbis: byte tables of a couple of small programs (hello and chello) built into the kernel
+    itself, so the unit tests have programs to load and a kernel booted without its disk still has something
+    to run.
 
   user/NAME.rbis   built with `rbis build --target linux`: a static Linux program
   user/NAME.c      built with gcc as a static Linux program with no C library (skipped, with a note, without gcc)
@@ -8,13 +13,22 @@ them in /bin when it starts. (Until the kernel reads a disk, this is how program
                    (a static position-independent program). Skipped, with a note, without musl-gcc
                    (Debian and Ubuntu: apt install musl-tools; Arch: pacman -S musl).
 
-usage: embed-programs.py "RBIS COMMAND" [OUT.rbis]      e.g. embed-programs.py "java -jar /tmp/rbis.jar"
+usage: embed-programs.py "RBIS COMMAND" [--disk OUT.tar] [--out PROGRAMS.rbis]
+       e.g. embed-programs.py "java -jar /tmp/rbis.jar" --disk build/disk.tar
 """
-import glob, os, shlex, shutil, subprocess, sys, tempfile
+import glob, io, os, shlex, shutil, subprocess, sys, tarfile, tempfile
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-rbis = shlex.split(sys.argv[1] if len(sys.argv) > 1 else "rbis")
-out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(root, "kernel", "programs.rbis")
+args = sys.argv[1:]
+rbis = shlex.split(args[0] if args and not args[0].startswith("--") else "rbis")
+out = os.path.join(root, "kernel", "programs.rbis")
+disk = None
+for i, a in enumerate(args):
+    if a == "--disk":
+        disk = args[i + 1]
+    if a == "--out":
+        out = args[i + 1]
+BUILT_IN = ("hello", "chello")      # the programs kept inside the kernel image as well
 work = tempfile.mkdtemp()
 programs = []
 for src in sorted(glob.glob(os.path.join(root, "user", "*.rbis")) + glob.glob(os.path.join(root, "user", "*.c"))):
@@ -50,6 +64,34 @@ for src in sorted(glob.glob(os.path.join(root, "user", "libc", "*.c"))):
 programs.sort()
 shutil.rmtree(work)
 
+if disk:
+    # The boot disk: /bin with every program, then whatever is under disk/ in the repository, as a plain ustar
+    # archive. Names are sorted and times fixed, so the same sources always make the same archive.
+    def add(tar, name, data, mode):
+        info = tarfile.TarInfo(name)
+        info.size = len(data)
+        info.mode = mode
+        info.mtime = 0
+        info.uname = info.gname = "root"
+        tar.addfile(info, io.BytesIO(data))
+
+    os.makedirs(os.path.dirname(os.path.abspath(disk)), exist_ok=True)
+    extra = 0
+    with tarfile.open(disk, "w", format=tarfile.USTAR_FORMAT) as tar:
+        for name, data in programs:
+            add(tar, "bin/" + name, data, 0o755)
+        base = os.path.join(root, "disk")
+        for folder, _, files in sorted(os.walk(base)):
+            for f in sorted(files):
+                path = os.path.join(folder, f)
+                add(tar, os.path.relpath(path, base).replace(os.sep, "/"), open(path, "rb").read(), 0o644)
+                extra += 1
+    print(f"embed-programs: boot disk {os.path.relpath(disk, root)}: {len(programs)} programs in /bin and {extra} other "
+          f"file{'' if extra == 1 else 's'}, {os.path.getsize(disk):,} bytes")
+
+everything = programs
+programs = [(n, d) for n, d in programs if n in BUILT_IN]
+
 lines = ["// kernel/programs.rbis: made by tools/embed-programs.py from user/. Don't edit; it isn't kept in git.",
          "",
          "const PROGRAM_NAMES: list<string> = [" + ", ".join(f'"{n}"' for n, _ in programs) + "]",
@@ -70,4 +112,5 @@ lines.append("        _ => 0 as *u8")
 lines.append("    }")
 lines.append("}")
 open(out, "w").write("\n".join(lines) + "\n")
-print("embed-programs: " + ", ".join(f"{n} ({len(d):,} bytes)" for n, d in programs) + f" -> {os.path.relpath(out, root)}")
+print("embed-programs: built " + ", ".join(f"{n} ({len(d):,} bytes)" for n, d in everything))
+print("embed-programs: " + ", ".join(n for n, _ in programs) + f" built into the kernel -> {os.path.relpath(out, root)}")
