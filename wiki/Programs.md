@@ -72,6 +72,7 @@ from" below):
 | `ls`, `cat`, `wc`, `echo`, `env` | C (`user/*.c`) | the usual small tools, each about thirty lines, built on `user/rbi.h` |
 | `clib`, `clibpie` | C with the **musl** C library (`user/libc/clib.c`) | an ordinary C program: `printf` with floating point, `malloc` of 500 blocks and of 3 MiB, `qsort`, files through `fopen`/`fgets`, `opendir`, `fork` with a pipe and `waitpid`, `usleep`, `execlp`. `clib` is linked at fixed addresses, `clibpie` as a static position-independent program. Only in images built where `musl-gcc` is installed (the releases are) |
 | `stress` | C (`user/stress.c`) | tries to break the kernel from Ring 3: takes all the memory, fills a file to its limit, uses up the file descriptors, runs children that overflow their stack, run a kernel-only instruction, read and jump into the kernel's memory, write over their own code and divide by zero, and makes every system call number from 0 to 400 with nonsense arguments. It passes when the kernel is still standing and has taken everything back |
+| `paint`, `clock` | C (`user/paint.c`, `user/clock.c`) | programs with a window of their own on [[The Desktop|Desktop]], on `user/rbiwin.h` |
 | `tasks` | C (`user/tasks.c`) | several tasks at once: `fork`, `wait`, pipes both ways, 100,000 bytes through a 4 KiB pipe, `exec` with its output read through a pipe, sleeping, a child that spins for ever being interrupted by the timer, three tasks doing floating point at once, and filling the task table |
 
 ## Where programs come from
@@ -160,6 +161,7 @@ The code behind them is the RBI Kernel's own; nothing is copied from Linux.
 | 63 | `uname` | `RBI`, the kernel's version, `x86_64` |
 | 79, 80, 83, 84, 87 | `getcwd`, `chdir`, `mkdir`, `rmdir`, `unlink` | each task is in a folder of its own. A file that is open, or a folder a task is in, can't be removed (`EBUSY`): Linux would let you, and keep the file until it's closed |
 | 217 | `getdents64` | the names in a folder |
+| 21000, 21001, 21002 | `win_open`, `win_present`, `win_event` | the RBI Kernel's own, not Linux's: a window on the desktop. See [[The Desktop|Desktop]] |
 | 158 | `arch_prctl` | setting FS, where C libraries keep per-thread data |
 | 318 | `getrandom` | **not** good enough for keys or passwords yet (see below) |
 | 10 | `mprotect` | changes whether pages may be written or run |

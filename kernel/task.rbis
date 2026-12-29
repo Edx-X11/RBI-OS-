@@ -44,7 +44,9 @@ struct Proc {
     calls: u64,         // system calls it made
     unknown: u64,       // ...that this kernel hasn't got yet
     cwd: u64,           // the folder it is in
-    sig_ignore: u64     // signals it has asked to ignore, one bit each (bit 2: the interrupt key)
+    sig_ignore: u64,    // signals it has asked to ignore, one bit each (bit 2: the interrupt key)
+    win_buf: u64,       // where its window's picture is in its memory (0: it has no window)
+    win_pages: u64
 }
 
 struct OpenFile {
@@ -91,12 +93,12 @@ struct Tty {
 
 // `proc` is the task that is running: its slot's contents, copied in when it goes on the CPU and back when it
 // comes off, so the system calls can just say proc.heap_end.
-var proc = Proc { pid: 0, parent: 0, state: 0, wake_at: 0, fs_base: 0, space: 0, how: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0, heap_start: 0, heap_end: 0, mmap_next: 0, calls: 0, unknown: 0, cwd: 0, sig_ignore: 0 }
+var proc = Proc { pid: 0, parent: 0, state: 0, wake_at: 0, fs_base: 0, space: 0, how: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0, heap_start: 0, heap_end: 0, mmap_next: 0, calls: 0, unknown: 0, cwd: 0, sig_ignore: 0, win_buf: 0, win_pages: 0 }
 var sched = Sched { current: 16, last: 0, next_pid: 1, live: 0, root_pid: 0, switches: 0, started: 0, last_break: 0 }
 var ended = Ended { how: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0 }
 var tty = Tty { edit_len: 0, ready_len: 0, ready_pos: 0, eof: 0 }
 
-let task_table = reserve(144 * 16)              // Proc.size * MAX_TASKS
+let task_table = reserve(160 * 16)              // Proc.size * MAX_TASKS
 let task_frames = reserve(176 * 16)             // FRAME_SIZE * MAX_TASKS
 let task_files = reserve(32 * 16 * 16)          // OpenFile.size * MAX_FILES * MAX_TASKS
 var shell_cwd = 0                               // the shell's folder while tasks run (0: no tasks running)
@@ -377,6 +379,8 @@ fn task_end(i, how, code) {
         let f = task_file(i, fd)
         file_release(f) if f.kind != FILE_NONE
     }
+    wm_task_gone(t.pid)                 // its window, if it had one, goes before its memory does
+    t.win_buf = 0
     if i == sched.current and !target_is_linux() { write_cr3(vm.kernel_tables) }   // off its page tables first
     vm_space_free(t.space)
     t.space = 0
@@ -496,7 +500,7 @@ fn tty_poll() {
         let sc = keyboard_next()
         break if sc < 0
         let key = decode_scancode(sc)
-        tty_feed(key) if key != 0
+        key_route(key) if key != 0
     }
     loop {
         let c = serial_next()
@@ -506,7 +510,7 @@ fn tty_poll() {
             continue
         }
         let key = serial_translate(c)
-        tty_feed(key) if key != 0
+        key_route(key) if key != 0
     }
     if kbd_break {
         kbd_break = false

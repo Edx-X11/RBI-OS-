@@ -8,7 +8,7 @@
 # download is used again.
 set -e
 out="${1:-/tmp/rbis.jar}"
-newer="${RBIS_NEWER_REF:-limine-modules}"
+newer="${RBIS_NEWER_REF:-main}"
 
 from_source() {
   src="$(mktemp -d)"

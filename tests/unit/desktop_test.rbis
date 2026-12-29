@@ -2,8 +2,43 @@
 // picture kept in a buffer here, and the window manager driven by made-up clicks.
 import "../../kernel/os.rbis"
 
-let bitmap = reserve(64)
-let arena_raw = reserve(257 * 4096)
+let bitmap = reserve(256)
+let arena_raw = reserve(2049 * 4096)
+let frame_raw = reserve(256)
+let small = reserve(64)
+
+const U = 0x500000
+
+// The running task makes a system call (as in task_test).
+fn call(number, a, b, c) {
+    let f = frame_raw as *mut InterruptFrame
+    f.rax = number
+    f.rdi = a
+    f.rsi = b
+    f.rdx = c
+    f.rip = 0x401002
+    syscall_dispatch(f)
+    return f.rax
+}
+
+fn become(pid) {
+    task_store()
+    task_fetch(task_by_pid(pid))
+    return 0
+}
+
+// The next event of the running task's window, as "kind x y value" (or "none").
+fn next_event() {
+    let got = call(21002, U + 256, 0, 0)
+    if got != 1 {
+        puts("none ")
+        return 0
+    }
+    vm_copy_in(proc.space, small, U + 256, 16)
+    let e = small as *mut u32
+    puts("({e[0]} {e[1]} {e[2]} {e[3]}) ")
+    return 0
+}
 let picture = reserve(1024 * 640 * 4)
 let row_text = reserve(96)
 
@@ -47,8 +82,8 @@ fn where(i) {
 @entry
 fn main() {
     let arena = ((arena_raw as u64) + 4095) & ~4095
-    pmm_setup(256, bitmap)
-    pmm_free_range(4096, 255 * 4096)
+    pmm_setup(2048, bitmap)
+    pmm_free_range(4096, 2047 * 4096)
     pmm.hhdm = arena
     fs_init()
     programs_install()
@@ -178,8 +213,93 @@ fn main() {
     wm_draw()
     where(WIN_ABOUT)
     click(20, H - 10)
-    click(60, menu_top + 42 + 3 * MENU_ITEM_H + 10)
+    click(60, menu_top + 42 + 5 * MENU_ITEM_H + 10)
     print("leaving was asked for:", wm.quit)
+
+    // --- a program's window ---
+    wm_layout(W, H)
+    let before = pmm_free_pages()
+    args_from_line("hello", "")
+    let pid = task_spawn(program_bytes(0), PROGRAM_SIZES[0], 0)
+    become(pid)
+    vm_give_page(proc.space, U, PTE_WRITE)
+    vm_copy_out(proc.space, U, "Demo", 5, false)
+    print("no desktop:", call(21000, 200, 120, U), "(ENODEV)")
+    wm.on = 1
+    print("too small:", call(21000, 10, 10, U), "; bigger than the screen:", call(21000, 2000, 120, U))
+    let pixels = call(21000, 200, 120, U)
+    let a = wm_app_of(pid)
+    print("the picture is in the program's memory:", pixels == USER_MMAP_BASE, "; window", a, "is in front:", wm_top() == a, "; a second one:", call(21000, 200, 120, U), "(EBUSY)")
+    where(a)
+    let green = small as *mut u32
+    green[0] = 0x00FF00
+    vm_copy_out(proc.space, pixels, small, 4, false)                        // the program draws its first pixel...
+    vm_copy_out(proc.space, pixels + (119 * 200 + 199) * 4, small, 4, false) // ...and its last
+    print("show it:", call(21001, 0, 0, 0), "; only that window needs drawing:", wm.dirty == 1 and wm.dirty_win == a)
+    wm.dirty = 0
+    call(21001, 0, 0, 0)
+    print("  with nothing else to draw:", wm.dirty == 1 and wm.dirty_win == a)
+    wm_draw()
+    let w = win(a)
+    puts("on the desktop, the window's first and last pixels: ")
+    hex(gfx_pixel(w.x + 1, w.y + TITLE_H))
+    hex(gfx_pixel(w.x + 200, w.y + TITLE_H + 119))
+    puts("and just outside: ")
+    hex(gfx_pixel(w.x + 201, w.y + TITLE_H + 119))
+    print("")
+    print("taking its pages away is refused:", call(11, pixels, 4096, 0), "; other memory still can be:", call(11, U + 8192, 4096, 0))
+    puts("no events yet: ")
+    next_event()
+    print("")
+    wm_mouse(w.x + 1 + 50, w.y + TITLE_H + 40, 0)
+    wm_mouse(w.x + 1 + 50, w.y + TITLE_H + 40, MOUSE_LEFT)
+    wm_mouse(w.x + 1 + 60, w.y + TITLE_H + 45, MOUSE_LEFT)
+    wm_mouse(w.x + 1 + 70, w.y + TITLE_H + 50, MOUSE_LEFT)
+    wm_mouse(w.x + 1 + 300, w.y + TITLE_H + 50, 0)
+    key_route(97)
+    puts("move, press, two moves (kept as one), release outside, the key a: ")
+    for i in 0..<6 { next_event() }
+    print("")
+    print("waiting for an event with none there sets the task aside:", call(21002, U + 256, 1, 0) == 21002, task_slot(task_by_pid(pid)).state == TASK_BLOCKED)
+    key_route(98)
+    print("  a key wakes it:", task_slot(task_by_pid(pid)).state == TASK_READY)
+    become(pid)
+    for i in 0..<40 { wm_post(a, EVENT_KEY, 0, 0, 65 + i) }
+    var taken = 0
+    while call(21002, U + 256, 0, 0) == 1 { taken += 1 }
+    print("40 keys into a queue of 32: it kept", taken, "(the b from before, then the first 30)")
+    click(600, 300)                                                         // the terminal comes to the front
+    key_route(99)
+    puts("with the terminal in front, keys go to the terminal, not the program: ")
+    next_event()
+    print("")
+    let child = call(57, 0, 0, 0)
+    become(child)
+    print("a forked child has no window of its own:", call(21001, 0, 0, 0), "(EINVAL)")
+    call(60, 0, 0, 0)
+    become(pid)
+    next_event()                                                            // (nothing waiting)
+    print("")
+    task_store()
+    sched.current = MAX_TASKS                                               // the desktop's own turn: no task is on the CPU
+    click(START_W + 8 + TASK_BUTTON_W + 6 + 20, H - 10)                     // its taskbar button: back in front
+    click(w.x + w.w - 10, w.y + 10)
+    become(pid)
+    puts("the close button asks first: ")
+    next_event()
+    print("")
+    task_store()
+    sched.current = MAX_TASKS
+    click(w.x + w.w - 10, w.y + 10)
+    print("asked twice, the program is ended: task", task_by_pid(pid) < 0 ? "gone" : "still there", "; windows open for programs:", wm_app_of(pid) < WIN_COUNT ? 1 : 0)
+    args_from_line("hello", "")
+    let second = task_spawn(program_bytes(0), PROGRAM_SIZES[0], 0)
+    become(second)
+    vm_give_page(proc.space, U, PTE_WRITE)
+    call(21000, 300, 200, 0)
+    call(60, 3, 0, 0)
+    sched_stop_all()
+    print("every page back after both programs ended:", pmm_free_pages() == before, "; program pages", vm.pages, "tables", vm.tables)
     print("draws:", wm.draws)
     return 0
 }

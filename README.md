@@ -68,8 +68,7 @@ What it does today:
   at fixed addresses or as static position-independent programs. Each task keeps its own floating point
   registers (SSE, and AVX where the CPU has it).
 - **A desktop**: type `desktop` for windows you can drag, a taskbar with a Start menu and a clock, a terminal
-  running `sh` and a file browser, with a PS/2 mouse. The windows are the kernel's own so far; programs still
-  talk through the terminal.
+  running `sh` and a file browser, with a PS/2 mouse. Programs can open windows of their own (`paint`, `clock`).
 - **A boot disk**: the programs and files arrive as one tar archive that Limine loads with the kernel; the kernel
   unpacks it into `/` when it starts. (It can't read a disk itself yet.)
 - **Userland**: `sh`, a shell that is itself a program in Ring 3, with `hello | wc`, `> FILE` and `< FILE`; and

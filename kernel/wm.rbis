@@ -4,14 +4,22 @@
 // The layout is the familiar one from early-2000s desktops (a bar along the bottom, a Start button at its left,
 // title bars with a close button), drawn in E_DX Rose with artwork of its own.
 //
-// It is drawn by the kernel for now: three windows the kernel itself provides. Programs still talk through the
-// terminal. Letting programs open windows of their own needs a way for them to share memory with the screen, which
-// is a later step.
+// Three windows are the kernel's own (the terminal, the file browser, About). Programs open theirs with three
+// system calls (see syscall.rbis): a program gets a picture in its own memory to draw in, the desktop shows that
+// picture inside a window, and keys and mouse clicks in the window are queued for the program as events.
 
 const WIN_TERM = 0
 const WIN_FILES = 1
 const WIN_ABOUT = 2
-const WIN_COUNT = 3
+const WIN_BUILTIN = 3       // the windows above; the rest belong to programs
+const WIN_COUNT = 7
+
+const EVENT_MOVE = 1        // the pointer moved over the window: x, y inside it; value is the buttons held
+const EVENT_PRESS = 2       // the left button went down at x, y
+const EVENT_RELEASE = 3
+const EVENT_KEY = 4         // a key was typed while the window was in front: value is the character
+const EVENT_CLOSE = 5       // the close button was clicked: the program should end
+const EVENT_QUEUE = 32
 
 const TITLE_H = 28
 const TASKBAR_H = 40
@@ -19,7 +27,7 @@ const START_W = 96
 const TASK_BUTTON_W = 150
 const MENU_W = 230
 const MENU_ITEM_H = 34
-const MENU_ITEMS = 5
+const MENU_ITEMS = 7
 const FILE_ROW_H = 22
 const FILE_ROWS = 11
 
@@ -41,7 +49,14 @@ struct Win {
     y: u64,
     w: u64,
     h: u64,
-    open: u64
+    open: u64,
+    owner: u64,         // the task whose window this is (0 for the kernel's own, and for free slots)
+    pixels: u64,        // a program's picture, where the kernel reaches it
+    cw: u64,            // the picture's size
+    ch: u64,
+    ev_head: u64,       // its queue of events: where the next goes in, and the next comes out
+    ev_tail: u64,
+    closing: u64        // 1 once it has been asked to close
 }
 
 struct Wm {
@@ -57,11 +72,15 @@ struct Wm {
     cursor_y: u64,
     second: u64,        // the second the clock last showed
     drawn_at: u64,      // the tick of the last draw
-    draws: u64
+    draws: u64,
+    dirty_win: u64,     // with dirty 1: the one window whose contents changed
+    grab: u64           // the program's window the left button went down in (WIN_COUNT: none)
 }
 
-var wm = Wm { on: 0, dirty: 2, quit: 0, menu: 0, drag: 3, drag_dx: 0, drag_dy: 0, buttons: 0, cursor_x: 0, cursor_y: 0, second: 0, drawn_at: 0, draws: 0 }
-let wm_windows = reserve(40 * 3)        // Win.size * WIN_COUNT
+var wm = Wm { on: 0, dirty: 2, quit: 0, menu: 0, drag: 7, drag_dx: 0, drag_dy: 0, buttons: 0, cursor_x: 0, cursor_y: 0, second: 0, drawn_at: 0, draws: 0, dirty_win: 0, grab: 7 }
+let wm_windows = reserve(96 * 7)        // Win.size * WIN_COUNT
+let wm_titles = reserve(32 * 7)         // the titles of programs' windows
+let wm_events = reserve(16 * 32 * 7)    // each window's queue: EVENT_QUEUE events of four 32-bit numbers
 let wm_order = reserve(8)               // which window is drawn first ... last (the last is on top)
 let files_path = reserve(256)           // the folder the file browser shows
 let files_picked = reserve(32)          // the file last clicked in it
@@ -70,6 +89,7 @@ let wm_text = reserve(128)
 fn win(i) { return ((wm_windows as u64) + i * Win.size) as *mut Win }
 
 fn win_title(i) -> *mut u8 {
+    return ((wm_titles as u64) + i * 32) as *mut u8 if i >= WIN_BUILTIN
     return match i {
         WIN_TERM => "Terminal" as *mut u8,
         WIN_FILES => "Files" as *mut u8,
@@ -82,7 +102,9 @@ fn menu_label(i) -> *mut u8 {
         0 => "Terminal" as *mut u8,
         1 => "Files" as *mut u8,
         2 => "About RBI Kernel" as *mut u8,
-        3 => "Leave the desktop" as *mut u8,
+        3 => "Paint" as *mut u8,
+        4 => "Clock" as *mut u8,
+        5 => "Leave the desktop" as *mut u8,
         _ => "Restart" as *mut u8
     }
 }
@@ -158,9 +180,17 @@ fn wm_layout(width, height) {
     a.y = (height - TASKBAR_H - a.h) / 2
     a.open = 0
     let order = wm_order as *mut u8
-    order[0] = WIN_ABOUT
-    order[1] = WIN_FILES
-    order[2] = WIN_TERM
+    for i in WIN_BUILTIN..<WIN_COUNT {          // programs' windows: none yet
+        let p = win(i)
+        p.open = 0
+        p.owner = 0
+        p.pixels = 0
+        order[i - WIN_BUILTIN] = i
+    }
+    order[WIN_COUNT - 3] = WIN_ABOUT
+    order[WIN_COUNT - 2] = WIN_FILES
+    order[WIN_COUNT - 1] = WIN_TERM
+    wm.grab = WIN_COUNT
     memcpy(files_path, "/", 2)
     (files_picked as *mut u8)[0] = 0
     wm.menu = 0
@@ -172,6 +202,152 @@ fn wm_layout(width, height) {
 }
 
 fn inside(px, py, x, y, w, h) { return px >= x and py >= y and px < x + w and py < y + h }
+
+// --- programs' windows -------------------------------------------------------------------------------------------
+
+// Notes that one window's contents changed. If it's the window in front and nothing else needs drawing, only
+// that window is drawn again; otherwise everything is.
+fn wm_content_changed(i) {
+    if wm.dirty == 0 and wm.menu == 0 and wm_top() == i {
+        wm.dirty = 1
+        wm.dirty_win = i
+    } else if wm.dirty != 1 or wm.dirty_win != i {
+        wm.dirty = 2
+    }
+    return 0
+}
+
+// A free slot for a program's window, or WIN_COUNT when all are taken.
+fn wm_app_free() {
+    for i in WIN_BUILTIN..<WIN_COUNT {
+        return i if win(i).owner == 0
+    }
+    return WIN_COUNT
+}
+
+// The window that belongs to a task, or WIN_COUNT.
+fn wm_app_of(pid) {
+    for i in WIN_BUILTIN..<WIN_COUNT {
+        return i if win(i).owner == pid and pid != 0
+    }
+    return WIN_COUNT
+}
+
+// Puts a program's picture on the desktop in a window of its own, in front. Returns the window.
+fn wm_app_open(pid, pixels, cw, ch, title: *u8) {
+    let i = wm_app_free()
+    return WIN_COUNT if i >= WIN_COUNT
+    let w = win(i)
+    w.owner = pid
+    w.pixels = pixels
+    w.cw = cw
+    w.ch = ch
+    w.w = cw + 2
+    w.h = ch + TITLE_H + 1
+    let step = (i - WIN_BUILTIN) * 36           // each new window a little down and right of the last
+    w.x = 150 + step
+    w.y = 60 + step
+    if w.x + w.w > gfx.width { w.x = gfx.width - w.w }
+    if w.y + w.h > gfx.height - TASKBAR_H { w.y = gfx.height - TASKBAR_H - w.h }
+    w.ev_head = 0
+    w.ev_tail = 0
+    w.closing = 0
+    let name = win_title(i)
+    var n = 0
+    while n < 31 and title[n] != 0 {
+        name[n] = title[n]
+        n += 1
+    }
+    name[n] = 0
+    if n == 0 { memcpy(name, "Program", 8) }
+    wm_raise(i)
+    desktop_note("window opened: {name}, {cw} by {ch}, at {w.x},{w.y}, by task {pid}")
+    return i
+}
+
+// A task ended (or became another program): its window goes.
+fn wm_task_gone(pid) {
+    let i = wm_app_of(pid)
+    return 0 if i >= WIN_COUNT
+    let w = win(i)
+    desktop_note("window closed: {win_title(i)}")
+    w.owner = 0
+    w.open = 0
+    w.pixels = 0
+    if wm.drag == i { wm.drag = WIN_COUNT }
+    if wm.grab == i { wm.grab = WIN_COUNT }
+    wm.dirty = 2
+    return 0
+}
+
+// Queues an event for a program's window and wakes the program if it was waiting for one. When the queue is
+// full the event is dropped; a move that follows a move replaces it, so a slow program sees where the pointer
+// is, not everywhere it has been.
+fn wm_post(i, kind, x, y, value) {
+    let w = win(i)
+    return false if w.owner == 0
+    let queue = ((wm_events as u64) + i * EVENT_QUEUE * 16) as *mut u32
+    var slot = w.ev_head
+    if kind == EVENT_MOVE and w.ev_head != w.ev_tail {
+        let last = (w.ev_head + EVENT_QUEUE - 1) % EVENT_QUEUE
+        if queue[last * 4] == EVENT_MOVE { slot = last }
+    }
+    if slot == w.ev_head {
+        let next = (w.ev_head + 1) % EVENT_QUEUE
+        return false if next == w.ev_tail
+        w.ev_head = next
+    }
+    queue[slot * 4] = kind
+    queue[slot * 4 + 1] = x
+    queue[slot * 4 + 2] = y
+    queue[slot * 4 + 3] = value
+    sched_wake_all()
+    return true
+}
+
+// Takes the oldest event out of a window's queue into `out` (four 32-bit numbers). False if there is none.
+fn wm_take(i, out: *mut u32) {
+    let w = win(i)
+    return false if w.ev_head == w.ev_tail
+    let queue = ((wm_events as u64) + i * EVENT_QUEUE * 16) as *mut u32
+    for k in 0..<4 { out[k] = queue[w.ev_tail * 4 + k] }
+    w.ev_tail = (w.ev_tail + 1) % EVENT_QUEUE
+    return true
+}
+
+// A typed key: to the program whose window is in front, or to the terminal.
+fn key_route(key) {
+    if wm.on == 1 {
+        let top = wm_top()
+        if top >= WIN_BUILTIN and top < WIN_COUNT {
+            wm_post(top, EVENT_KEY, 0, 0, key)
+            return 0
+        }
+    }
+    tty_feed(key)
+    return 0
+}
+
+// Draws a program's picture inside its window, leaving out whatever falls off the screen.
+fn app_draw(w: *mut Win, x, y) {
+    return 0 if w.pixels == 0
+    var x0 = x
+    var skip = 0
+    var count = w.cw
+    if x0 < 0 {
+        skip = 0 - x0
+        count -= skip
+        x0 = 0
+    }
+    if x0 + count > gfx.width { count = gfx.width - x0 }
+    return 0 if count <= 0
+    for row in 0..<w.ch {
+        let sy = y + row
+        continue if sy < 0 or sy >= gfx.height
+        copy32(gfx.pixels + (sy * gfx.width + x0) * 4, w.pixels + (row * w.cw + skip) * 4, count)
+    }
+    return 0
+}
 
 // --- the file browser ------------------------------------------------------------------------------------------
 
@@ -325,6 +501,7 @@ fn win_draw(i) {
     if i == WIN_TERM { term_draw(bx + 8, by + 8, active) }
     if i == WIN_FILES { files_draw(bx, by, w.w - 2, w.h - TITLE_H - 1) }
     if i == WIN_ABOUT { about_draw(bx, by) }
+    if i >= WIN_BUILTIN { app_draw(w, bx, by) }
     return 0
 }
 
@@ -367,8 +544,8 @@ fn menu_draw() {
     gfx_frame(0, y, MENU_W, h, WIN_EDGE)
     for i in 0..<MENU_ITEMS {
         let iy = y + 42 + i * MENU_ITEM_H
-        if i == 3 { gfx_fill(8, iy, MENU_W - 16, 1, 0x4A3F52) }           // a line above the last two
-        gfx_text(menu_label(i), 16, iy + 9, i >= 3 ? ROSE_MUTED : ROSE_TEXT, 2)
+        if i == 3 or i == 5 { gfx_fill(8, iy, MENU_W - 16, 1, 0x4A3F52) }  // lines between the three groups
+        gfx_text(menu_label(i), 16, iy + 9, i >= 5 ? ROSE_MUTED : ROSE_TEXT, 2)
     }
     return 0
 }
@@ -406,9 +583,24 @@ fn menu_pick(i) {
     wm.dirty = 2
     desktop_note("menu: {menu_label(i)}")
     if i <= 2 { wm_raise(i) }
-    if i == 3 { wm.quit = 1 }
-    if i == 4 { wm.quit = 2 }
+    if i == 3 { desktop_launch("/bin/paint", "paint") }
+    if i == 4 { desktop_launch("/bin/clock", "clock") }
+    if i == 5 { wm.quit = 1 }
+    if i == 6 { wm.quit = 2 }
     return 0
+}
+
+// Starts a program from the Start menu.
+fn desktop_launch(path: string, name: string) {
+    let node = fs_resolve(path)
+    var pid = 0
+    if node != 0 {
+        let n = node as *mut FsNode
+        args_from_line(name, "")
+        if n.kind == FS_FILE { pid = task_spawn(n.data as *u8, n.size, 0) }
+    }
+    if pid == 0 { desktop_note("couldn't start {path}") }
+    return pid
 }
 
 // The left button went down at (x, y).
@@ -453,6 +645,18 @@ fn wm_press(x, y) {
         let w = win(i)
         continue if w.open == 0 or !inside(x, y, w.x, w.y, w.w, w.h)
         if y < w.y + TITLE_H and x >= w.x + w.w - 28 {
+            if i >= WIN_BUILTIN {
+                // A program's window: ask the program to end. Asked a second time, it is ended.
+                if w.closing == 0 {
+                    w.closing = 1
+                    wm_post(i, EVENT_CLOSE, 0, 0, 0)
+                    desktop_note("asked {win_title(i)} to close")
+                } else {
+                    let slot = task_by_pid(w.owner)
+                    if slot >= 0 { task_end(slot, PROC_STOPPED, 137) }
+                }
+                return 0
+            }
             w.open = 0
             wm.dirty = 2
             desktop_note("closed {win_title(i)}")
@@ -468,6 +672,10 @@ fn wm_press(x, y) {
         if i == WIN_FILES and y >= w.y + TITLE_H + 34 {
             let row = (y - w.y - TITLE_H - 34) / FILE_ROW_H
             if row < FILE_ROWS { files_click(row) }
+        }
+        if i >= WIN_BUILTIN and inside(x, y, w.x + 1, w.y + TITLE_H, w.cw, w.ch) {
+            wm.grab = i
+            wm_post(i, EVENT_PRESS, x - w.x - 1, y - w.y - TITLE_H, MOUSE_LEFT)
         }
         return 0
     }
@@ -503,6 +711,23 @@ fn wm_mouse(x, y, buttons) {
         let w = win(wm.drag)
         desktop_note("moved {win_title(wm.drag)} to {w.x},{w.y}")
         wm.drag = WIN_COUNT
+    }
+    // A program's window: while the button it went down in is held, every move is the program's (so a line can
+    // be drawn out past the edge); otherwise moves over the window in front are.
+    if wm.grab < WIN_COUNT {
+        let w = win(wm.grab)
+        if now == 0 {
+            wm_post(wm.grab, EVENT_RELEASE, x - w.x - 1, y - w.y - TITLE_H, 0)
+            wm.grab = WIN_COUNT
+        } else {
+            wm_post(wm.grab, EVENT_MOVE, x - w.x - 1, y - w.y - TITLE_H, MOUSE_LEFT)
+        }
+        return 0
+    }
+    let top = wm_top()
+    if top >= WIN_BUILTIN and top < WIN_COUNT and wm.menu == 0 {
+        let w = win(top)
+        if inside(x, y, w.x + 1, w.y + TITLE_H, w.cw, w.ch) { wm_post(top, EVENT_MOVE, x - w.x - 1, y - w.y - TITLE_H, 0) }
     }
     return 0
 }
@@ -564,11 +789,13 @@ fn desktop_run() {
             wm.second = second
             if wm.dirty == 0 and second % 20 == 0 { wm.dirty = 2 }      // the clock, and the About window's numbers
         }
-        if term.dirty == 1 and wm.dirty == 0 { wm.dirty = 1 }
+        if term.dirty == 1 {
+            if win(WIN_TERM).open == 1 { wm_content_changed(WIN_TERM) } else { term.dirty = 0 }
+        }
         if wm.dirty != 0 and ticks - wm.drawn_at >= 2 {
-            let t = win(WIN_TERM)
-            if wm.dirty == 1 and t.open == 1 and wm_top() == WIN_TERM and wm.menu == 0 {
-                win_draw(WIN_TERM)                                       // only the text changed, and nothing is over it
+            let t = win(wm.dirty_win)
+            if wm.dirty == 1 and t.open == 1 and wm_top() == wm.dirty_win and wm.menu == 0 {
+                win_draw(wm.dirty_win)                                   // only its contents changed, and nothing is over it
                 gfx_present(t.x, t.y, t.w + 4, t.h + 4)
             } else {
                 wm_draw()

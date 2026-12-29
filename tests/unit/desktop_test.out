@@ -22,7 +22,7 @@ drawn: wallpaper top 0x3b1f47 Start button 0x2a0f1f terminal title 0xd45999 term
 [desktop] click at 20,630
 [desktop] start menu opened
 the menu is drawn: 0x261e2e ; open 1
-[desktop] click at 60,472
+[desktop] click at 60,404
 [desktop] menu: Files
   Files: at 564,70, 420 by 370, open 1, on top true
 [desktop] click at 594,137
@@ -52,12 +52,12 @@ the menu is drawn: 0x261e2e ; open 1
 a click away from the menu closes it: true
 [desktop] click at 20,630
 [desktop] start menu opened
-[desktop] click at 60,438
+[desktop] click at 60,370
 [desktop] menu: Terminal
   Terminal: at 32,28, 962 by 406, open 1, on top true
 [desktop] click at 20,630
 [desktop] start menu opened
-[desktop] click at 60,506
+[desktop] click at 60,438
 [desktop] menu: About RBI Kernel
   About RBI Kernel: at 252,191, 520 by 218, open 1, on top true
 [desktop] click at 20,630
@@ -65,4 +65,34 @@ a click away from the menu closes it: true
 [desktop] click at 60,540
 [desktop] menu: Leave the desktop
 leaving was asked for: 1
-draws: 4
+no desktop: -19 (ENODEV)
+too small: -22 ; bigger than the screen: -22
+[desktop] window opened: Demo, 200 by 120, at 150,60, by task 1
+the picture is in the program's memory: true ; window 3 is in front: true ; a second one: -16 (EBUSY)
+  Demo: at 150,60, 202 by 149, open 1, on top true
+show it: 0 ; only that window needs drawing: false
+  with nothing else to draw: true
+on the desktop, the window's first and last pixels: 0xff00 0xff00 and just outside: 0xd0a10 
+taking its pages away is refused: -22 ; other memory still can be: 0
+no events yet: none 
+[desktop] click at 201,128
+move, press, two moves (kept as one), release outside, the key a: (1 50 40 0) (2 50 40 1) (1 70 50 1) (3 300 50 0) (4 0 0 97) none 
+waiting for an event with none there sets the task aside: true true
+  a key wakes it: true
+40 keys into a queue of 32: it kept 31 (the b from before, then the first 30)
+[desktop] click at 600,300
+cwith the terminal in front, keys go to the terminal, not the program: none 
+a forked child has no window of its own: -22 (EINVAL)
+none 
+[desktop] click at 280,630
+[desktop] taskbar: Demo to the front
+[desktop] click at 342,70
+[desktop] asked Demo to close
+the close button asks first: (5 0 0 0) 
+[desktop] click at 342,70
+[desktop] window closed: Demo
+asked twice, the program is ended: task gone ; windows open for programs: 0
+[desktop] window opened: Program, 300 by 200, at 150,60, by task 3
+[desktop] window closed: Program
+every page back after both programs ended: true ; program pages 0 tables 0
+draws: 5

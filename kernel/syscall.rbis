@@ -472,6 +472,7 @@ fn call_mmap(want, length, prot, flags, fd) {
     let fixed = (flags & 0x10) != 0                   // MAP_FIXED
     if fixed {
         return 0 - EINVAL if (want & 4095) != 0 or !vm_is_user(want) or !vm_is_user(want + pages * PAGE_SIZE)
+        return 0 - EINVAL if call_touches_window(want, pages)
         start = want
     }
     var page_flags = 0
@@ -509,15 +510,89 @@ fn call_mprotect(start, length, prot) {
     return 0
 }
 
+// True if [start, start + pages) touches the pages of the task's window: those stay mapped while the window
+// is open, because the desktop reads them.
+fn call_touches_window(start, pages) {
+    return false if proc.win_buf == 0
+    return start < proc.win_buf + proc.win_pages * PAGE_SIZE and start + pages * PAGE_SIZE > proc.win_buf
+}
+
 fn call_munmap(start, length) {
     return 0 - EINVAL if (start & 4095) != 0 or length <= 0 or !vm_is_user(start)
     let pages = (length + 4095) / PAGE_SIZE
     return 0 - EINVAL unless pages <= USER_HEAP_MAX / PAGE_SIZE and vm_is_user(start + pages * PAGE_SIZE)
+    return 0 - EINVAL if call_touches_window(start, pages)
     for i in 0..<pages {
         let page = start + i * PAGE_SIZE
         if vm_take_page(proc.space, page) { invlpg(page) unless target_is_linux() }
     }
     return 0
+}
+
+// --- windows -----------------------------------------------------------------------------------------------------
+//
+// These three are the RBI Kernel's own (Linux has nothing like them; its numbers stop far below 21000). A program
+// asks for a window and gets a picture to draw in: width * height pixels of 32 bits, 0xRRGGBB, in its own memory.
+// The same memory is the desktop's, so "show it" copies nothing. One window per program for now.
+
+const SYS_WIN_OPEN = 21000
+const SYS_WIN_PRESENT = 21001
+const SYS_WIN_EVENT = 21002
+const ENODEV = 19
+
+fn call_win_open(width, height, user_title) {
+    return 0 - ENODEV if wm.on == 0                         // there's no desktop to put a window on
+    return 0 - EBUSY if proc.win_buf != 0
+    return 0 - EINVAL if width < 64 or height < 48 or width > gfx.width - 16 or height > gfx.height - TASKBAR_H - TITLE_H - 8
+    var len = 0
+    if user_title != 0 { len = vm_copy_string(proc.space, call_small, user_title, 32) }
+    return 0 - EFAULT if len < 0
+    (call_small as *mut u8)[len] = 0
+    return 0 - EMFILE if wm_app_free() >= WIN_COUNT
+    let pages = (width * height * 4 + PAGE_SIZE - 1) / PAGE_SIZE
+    let phys = pmm_alloc_run(pages)                         // in a row, so the desktop sees it as one picture
+    return 0 - ENOMEM if phys == 0
+    let base = proc.mmap_next
+    var mapped = 0
+    while mapped < pages {
+        page_zero(vm_page(phys + mapped * PAGE_SIZE))
+        break unless vm_map(proc.space, base + mapped * PAGE_SIZE, phys + mapped * PAGE_SIZE, PTE_WRITE | vm.nx)
+        mapped += 1
+    }
+    if mapped < pages {                                     // no memory for the page tables: take it all back
+        for i in 0..<mapped {
+            let e = vm_entry(proc.space, base + i * PAGE_SIZE, false) as *mut u64
+            *e = 0
+        }
+        pmm_free_run(phys, pages)
+        return 0 - ENOMEM
+    }
+    vm.pages += pages
+    proc.mmap_next = base + (pages + 1) * PAGE_SIZE
+    proc.win_buf = base
+    proc.win_pages = pages
+    wm_app_open(proc.pid, phys + pmm.hhdm, width, height, call_small)
+    return base
+}
+
+fn call_win_present() {
+    let i = wm_app_of(proc.pid)
+    return 0 - EINVAL if i >= WIN_COUNT
+    wm_content_changed(i)
+    return 0
+}
+
+// The next thing that happened to the window (a key, the mouse, "please close"): 1 with the event written, 0 when
+// there is none and the program didn't want to wait.
+fn call_win_event(user_event, wait) {
+    let i = wm_app_of(proc.pid)
+    return 0 - EINVAL if i >= WIN_COUNT
+    return 0 - EFAULT if vm_reach(proc.space, user_event, true) == 0 or vm_reach(proc.space, user_event + 15, true) == 0
+    if !wm_take(i, call_small as *mut u32) {
+        return wait != 0 ? SYS_BLOCK : 0
+    }
+    vm_copy_out(proc.space, user_event, call_small, 16, false)
+    return 1
 }
 
 // --- about the system ----------------------------------------------------------------------------------------
@@ -630,6 +705,8 @@ fn call_fork(frame: *InterruptFrame) {
     child.state = TASK_READY
     child.calls = 0
     child.unknown = 0
+    child.win_buf = 0                           // the window stays the parent's; the child has a copy of its picture
+    child.win_pages = 0
     let f = task_frame(i)
     memcpy(f as *mut u8, frame as *mut u8, FRAME_SIZE)
     f.rax = 0
@@ -679,6 +756,9 @@ fn call_exec(frame: *InterruptFrame, user_path, user_argv, user_envp) {
     if !proc_image(n.data as *u8, n.size) {
         return elf.err == ELF_ENOMEM ? 0 - ENOMEM : 0 - ENOEXEC
     }
+    wm_task_gone(proc.pid)                      // a window belongs to the program that opened it
+    proc.win_buf = 0
+    proc.win_pages = 0
     let old = proc.space
     proc.space = loaded.space
     proc.heap_start = loaded.heap
@@ -841,6 +921,9 @@ fn syscall_dispatch(frame: *InterruptFrame) {
         257 => a == -100 ? call_open(b, c) : 0 - ENOSYS,    // openat, from the current folder only
         293 => call_pipe(a),                    // pipe2 (its flags are ignored)
         318 => call_getrandom(a, b),
+        21000 => call_win_open(a, b, c),
+        21001 => call_win_present(),
+        21002 => call_win_event(a, b),
         _ => call_unknown(number)
     }
     if answer == SYS_BLOCK {
