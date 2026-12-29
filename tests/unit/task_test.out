@@ -31,7 +31,7 @@ read the keyboard with nothing typed: true waiting
 hi  ok
 typed h i <back> <back> o k <enter>; read: 3 ok
 Ctrl+D on an empty line: 0 (end of input) ; write to the keyboard: -9
-[task 4 was stopped: page fault]
+[task 4 was stopped: page fault at 0x0]
 task 4 is ended (its parent, the first task, can ask how)
   wait: 4 signal 11 (SIGSEGV)
 Ctrl+C: alive 0 ; the first task was stopped: true ; program pages 0 tables 0
