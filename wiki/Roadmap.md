@@ -18,12 +18,12 @@
 - **Tasks (0.4):** up to 16 programs at once, the timer sharing the CPU between them (round robin), `fork`,
   `execve`, `wait4`, `kill`, pipes and `dup2`, sleeping, and a terminal that hands programs whole typed lines.
   Ctrl+C from the keyboard or a serial terminal stops everything running. `[PASS] sched`
-- **A C library:** programs linked against musl run unchanged, at fixed addresses or position-independent
+- **A C library (0.5):** programs linked against musl run unchanged, at fixed addresses or position-independent
   (static PIE): `printf`, `malloc`, `stdio` files, `opendir`, `fork`, pipes. `[PASS] libc`
-- **Floating point per task:** SSE state is saved and restored as tasks take turns, and AVX too where the CPU has
+- **Floating point per task (0.5):** SSE state is saved and restored as tasks take turns, and AVX too where the CPU has
   it. One QEMU run boots with AVX and one without, so both ways are tested.
-- **Userland:** a shell that is a program (`sh`, with pipes and redirection) and `ls`, `cat`, `wc`, `echo`, all in
-  Ring 3. `[PASS] userland`
+- **Userland (0.5):** a shell that is a program (`sh`, with pipes and redirection) and `ls`, `cat`, `wc`, `echo`, all in
+  Ring 3. Ctrl+C stops the program the shell is running, not the shell. `[PASS] userland`
 - **Shell:** the `rbi>` shell and its eighteen commands, with `ls`, `cd`, `cat`, `mkdir`, `rm`, `echo TEXT > FILE`
   and `run`; a program in `/bin` runs by its name
 - **Tests:** unit tests on Linux, and QEMU tests on BIOS and UEFI that type into the shell

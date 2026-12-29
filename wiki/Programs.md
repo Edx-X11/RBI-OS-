@@ -1,7 +1,8 @@
 # Programs
 
 The RBI Kernel runs **programs**: code that lives outside the kernel, in its own memory, and has to ask the kernel
-for everything (since 0.3). Several run at once, start each other and talk through pipes (since 0.4).
+for everything (since 0.3). Several run at once, start each other and talk through pipes (since 0.4). Since 0.5
+there is a shell that is itself a program, and C programs linked against a C library run.
 
 ```text
 rbi> hello

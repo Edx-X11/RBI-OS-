@@ -145,8 +145,8 @@ booting it on BIOS and UEFI.
 ### What's next
 
 The kernel is being built into its own ecosystem, a step at a time, each proven in QEMU before the next:
-programs outside the kernel with Linux's system call numbers (0.3) and several tasks at once (0.4) are in; next
-come programs loaded from the boot disk, more of what C libraries ask for, then a desktop of
+programs outside the kernel with Linux's system call numbers (0.3), several tasks at once (0.4), and a Ring 3 shell
+and C library support (0.5) are in; next come programs loaded from the boot disk, a dynamic loader, then a desktop of
 its own (mouse, windows, taskbar, Start menu), and disks, USB and networking. The full list, in order, is in the
 [Roadmap](https://github.com/Edx-X11/RBI-OS-/wiki/Roadmap).
 

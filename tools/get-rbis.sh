@@ -11,7 +11,9 @@ newer="${RBIS_NEWER_REF:-asm-ltr-byte}"
 
 from_source() {
   src="$(mktemp -d)"
-  git clone -q --depth 1 --branch "$1" https://github.com/Edx-X11/RBIScript "$src"
+  # The branch may have been merged and deleted by now: main then has what it had.
+  git clone -q --depth 1 --branch "$1" https://github.com/Edx-X11/RBIScript "$src" 2> /dev/null ||
+    git clone -q --depth 1 --branch main https://github.com/Edx-X11/RBIScript "$src"
   mvn -B -ntp -q -DskipTests -f "$src/pom.xml" package
   cp "$src/target/rbis.jar" "$out"
 }

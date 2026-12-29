@@ -20,4 +20,4 @@ import "syscall.rbis"
 import "programs.rbis"
 import "shell.rbis"
 
-const VERSION = "0.4"
+const VERSION = "0.5"
