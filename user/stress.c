@@ -33,7 +33,7 @@ static void kernel_instruction(void) { __asm__ volatile("hlt"); }
 static void read_kernel(void) { volatile char c = *(volatile char *)0xffffffff80001000UL; (void)c; }
 static void jump_to_kernel(void) { ((void (*)(void))0xffffffff80001000UL)(); }
 static void write_own_code(void) { *(volatile char *)(u64)write_own_code = 0; }
-static void divide_by_zero(void) { volatile int z = 0; volatile int r = 1 / z; (void)r; }
+static void divide_by_zero(void) { volatile int n = 7, z = 0; volatile int r = n / z; (void)r; }
 
 /* Every system call number, with arguments that make no sense. None may bring the kernel down. */
 static void nonsense_calls(void) {

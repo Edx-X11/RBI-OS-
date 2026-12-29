@@ -300,7 +300,7 @@ try:
     run("echo after tasks", "\nafter tasks\n", "the shell carries on after tasks")
 
     # A program that tries to break the kernel: all the memory, files, descriptors; faults of every kind; nonsense calls.
-    out_s = run("stress", re.compile(r"\d+ of \d+ checks passed\.\n"), "stress: runs to the end", timeout=300)
+    out_s = run("stress", re.compile(r"\d+ of \d+ checks passed\.\n(\[stress ended.*\]\n)?rbi> "), "stress: runs to the end", timeout=300)
     if "checks passed." not in out_s:       # stuck: stop everything, so the checks after this one still mean something
         press("ctrl-c")
         press("ctrl-c")
