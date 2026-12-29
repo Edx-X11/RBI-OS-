@@ -58,7 +58,11 @@ What it does today:
 - **Memory**: a bitmap physical memory manager over Limine's memory map, with 4 KiB pages, and a kernel heap (`kmalloc`, `kfree`, `krealloc`) that catches double frees, checked by a self-test at every boot.
 - **Files**: a filesystem in memory under `/` (`/etc`, `/home`, `/tmp`), with folders, files up to 1 MiB, and paths
   that work as on Linux and FreeBSD (`/`, `.`, `..`). Nothing is saved to a disk yet: it starts again at each boot.
-- **Shell**: `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo` (with `>` and `>>`), `ls`, `cd`, `pwd`, `cat`,
+- **Programs**: code outside the kernel, in Ring 3, each in its own address space (4-level page tables), asking
+  the kernel through the `syscall` instruction. System calls use Linux's numbers, so a static Linux program runs
+  unchanged as far as the calls it makes are there: `/bin/hello` (RBIScript), `/bin/chello` (C, built by gcc)
+  and `/bin/crash`, which breaks the rules and is stopped while the kernel carries on. One program at a time so far.
+- **Shell**: `run FILE`, `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo` (with `>` and `>>`), `ls`, `cd`, `pwd`, `cat`,
   `write`, `mkdir`, `touch`, `rm`, `layout uk|us`, `clear`, `reboot`. The prompt shows the folder you are in.
 
 ### Try it
@@ -122,13 +126,19 @@ booting it on BIOS and UEFI.
 | `kernel/pmm.rbis` | the physical memory manager |
 | `kernel/heap.rbis` | the kernel heap: `kmalloc`, `kfree`, `krealloc` |
 | `kernel/fs.rbis` | the in-memory filesystem: folders, files and paths |
+| `kernel/gdt.rbis` | the segment table with Ring 3's segments, and the TSS |
+| `kernel/vm.rbis` | page tables: an address space per program |
+| `kernel/elf.rbis` | loads a program file (static ELF64) |
+| `kernel/proc.rbis` | the `syscall` entry, stepping into Ring 3 and out again |
+| `kernel/syscall.rbis` | the system calls, with Linux's numbers |
 | `kernel/shell.rbis` | the `rbi>` prompt and its commands |
+| `user/` | the programs put in `/bin`: `hello.rbis`, `chello.c`, `crash.rbis` |
 
 ### What's next
 
 The kernel is being built into its own ecosystem, a step at a time, each proven in QEMU before the next:
-programs outside the kernel (Ring 3, paging, `syscall`), system calls that match Linux's numbers so static Linux
-programs run unchanged, a scheduler with `fork` and `exec`, programs loaded from the boot disk, then a desktop of
+programs outside the kernel and Linux's system call numbers are in (0.3); next come a scheduler with `fork` and
+`exec`, programs loaded from the boot disk, more of what C libraries ask for, then a desktop of
 its own (mouse, windows, taskbar, Start menu), and disks, USB and networking. The full list, in order, is in the
 [Roadmap](https://github.com/Edx-X11/RBI-OS-/wiki/Roadmap).
 

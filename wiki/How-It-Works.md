@@ -127,6 +127,23 @@ order, so `ls` needs no sorting. A file's bytes are one block that doubles when 
 Nothing reaches a disk yet. That comes after the disk drivers; until then the next step is unpacking an archive
 loaded by Limine into `/` at boot.
 
+## 5⅞. Programs (`gdt.rbis`, `vm.rbis`, `elf.rbis`, `proc.rbis`, `syscall.rbis`)
+
+A program runs in Ring 3, in its own address space, and asks the kernel for things with `syscall`. Running one:
+
+1. `proc_load` makes an address space (`vm_space_new`: a fresh top-level page table whose upper half is the
+   kernel's), has `elf_load` put the file's segments in it, and builds the first stack: the arguments and a few
+   facts for the program, as the System V ABI lays them out.
+2. `proc_run` switches to those page tables and calls `user_enter`, which saves the kernel's place and drops to
+   Ring 3 with `iretq`.
+3. Each `syscall` lands in `syscall_entry`. It swaps to the kernel's stack, saves every register in the same frame
+   an interrupt makes, and calls `syscall_dispatch`, which picks the call by its Linux number.
+4. `exit`, a CPU exception from the program, or Ctrl+C calls `user_leave`, which goes back to the place
+   `user_enter` saved. `proc_run` switches back to the kernel's page tables and frees every page the program had.
+
+The kernel never follows a program's pointer directly: `vm_copy_in` and `vm_copy_out` look each page up in the
+program's own tables first. [[Programs]] has the table of system calls and the limits.
+
 ## 6. The shell (`shell.rbis`)
 
 `shell_key` adds each key to a 128-byte line buffer and echoes it. Enter runs the line: `first_word` splits off the

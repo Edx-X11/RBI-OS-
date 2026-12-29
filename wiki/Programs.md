@@ -19,6 +19,9 @@ About to write to address 16, which isn't mine...
 crash was stopped: it touched memory it hasn't got, at address 0x10. The kernel is fine.
 ```
 
+When the CPU stops a program for another reason, the shell names it and shows where the program was and the bytes
+of the instruction there, for example `invalid opcode, at its instruction 0x401422 (bytes c5 dd 76 e4 ...)`.
+
 ## Running one
 
 | Type | What happens |
@@ -114,6 +117,9 @@ builds and runs on Linux, which is a handy way to check a program before booting
   write) live in memory until the machine restarts.
 - **Random numbers are weak.** `getrandom` mixes the CPU's cycle counter into a small generator. It's fine for
   hash seeds; don't make keys with it.
+- **SSE2, not AVX.** The kernel switches on the floating point and SSE every x86-64 CPU has. AVX isn't on yet, so
+  a program built for a newer CPU level (`-march=x86-64-v3`, `-march=native`) is stopped with "invalid opcode"
+  at its first AVX instruction. Build C programs with `-march=x86-64`, as `tools/embed-programs.py` does.
 - **No signals, no `fork`, no pipes, no threads.**
 - Ctrl+C is read from the PS/2 keyboard only. A program that never ends, started from a serial terminal, needs
   the keyboard (or a restart) to stop it.

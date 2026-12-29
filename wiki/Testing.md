@@ -14,6 +14,8 @@ linux`, so they run as ordinary programs. Each prints what it does, and `tests/r
 | `keymap_test` | scan codes to characters: both layouts, shift, caps lock, £ and ¬, the UK-only keys, arrows |
 | `pmm_test` | the page allocator on a made-up 64-page machine: freeing ranges, reserving, allocating, running out |
 | `heap_test` | the kernel heap on a made-up 64-page machine: slot sizes, alignment, zeroing, reuse, big blocks, `krealloc`, running out, and freeing twice or the wrong address |
+| `vm_test` | page tables on a made-up 256-page machine: address spaces kept apart, read-only and writable pages, copying in and out of a program's memory, running out, everything freed; and the segment table's entries |
+| `proc_test` | loading programs and answering system calls on a made-up 1024-page machine: files that aren't programs (text, 32-bit, ARM, segments in the kernel's half), the first stack and arguments, then some sixty system calls through the real dispatcher: files, `brk`, `mmap`, bad pointers, a full file table, and loading with memory nearly full |
 | `shell_test` | every command's output, unknown commands, extra spaces, backspace, £ in a line |
 
 ```sh

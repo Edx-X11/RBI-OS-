@@ -10,7 +10,13 @@
 - **Memory:** the physical page allocator, and the kernel heap (`kmalloc`, `kfree`, `krealloc`) with a self-test at
   boot
 - **Files:** a filesystem in memory: folders and files under `/`, Unix-style paths, files that grow to 1 MiB
-- **Shell:** the `rbi>` shell and its seventeen commands, with `ls`, `cd`, `cat`, `mkdir`, `rm` and `echo TEXT > FILE`
+- **Programs (0.3):** code outside the kernel, in Ring 3: the kernel's own GDT and TSS, 4-level page tables with
+  an address space per program, the `syscall` instruction, an ELF loader, and system calls with Linux's numbers
+  (files, memory, the terminal, time). An RBIScript program and a C program built by gcc for Linux both run
+  unchanged; a program that breaks the rules is stopped and the kernel carries on. `[PASS] usermode`,
+  `[PASS] linux_hello`. See [[Programs]]
+- **Shell:** the `rbi>` shell and its eighteen commands, with `ls`, `cd`, `cat`, `mkdir`, `rm`, `echo TEXT > FILE`
+  and `run`; a program in `/bin` runs by its name
 - **Tests:** unit tests on Linux, and QEMU tests on BIOS and UEFI that type into the shell
 
 ## Next, for the RBI Kernel: its own ecosystem
@@ -21,17 +27,15 @@ from Linux come ideas and its documented interfaces, never its code.
 
 Each step boots in QEMU and proves itself with a `[PASS]` check on the serial port before the next starts.
 
-1. **Programs outside the kernel.** Our own GDT with user segments and a TSS, 4-level page tables with an address
-   space per program, and the `syscall` instruction. A small Ring 3 program prints through a system call.
-   `[PASS] usermode`
-2. **System calls that match Linux's numbers** (`read`, `write`, `open`, `close`, `exit`, `brk`, `mmap`...), the way
-   FreeBSD's Linux compatibility layer does it. A program built for Linux with no libraries (a static ELF) then
-   runs unchanged, which is the route to real software later. `[PASS] linux_hello`
+1. ~~Programs outside the kernel~~ **done in 0.3.** `[PASS] usermode`
+2. ~~System calls that match Linux's numbers~~ **the first forty are in (0.3)**: enough for static programs that
+   make system calls directly. `[PASS] linux_hello`. Still to come here: what a C library asks for at start-up
+   (so a program linked against musl or glibc runs), position-independent programs, and `mprotect` that is
+   enforced.
 3. **Tasks.** A scheduler that switches on the timer, `fork`/`exec`/`wait`, and pipes. Several programs at once.
    `[PASS] sched`
-4. **Programs from the boot disk.** Limine loads a ustar archive; the kernel unpacks it into `/` (the in-memory
-   filesystem is in), and the shell runs programs from `/bin`. A static BusyBox would give the usual Unix
-   commands.
+4. **Programs from the boot disk.** Limine loads a ustar archive and the kernel unpacks it into `/`, in place of
+   building programs into the kernel image as 0.3 does. A static BusyBox would give the usual Unix commands.
 5. **A desktop of its own.** A PS/2 mouse, a compositor with windows you can drag, a taskbar with a Start menu
    and a clock, a terminal window and a file browser, in E_DX Rose, in the classic style of early-2000s desktops.
 6. **Hardware.** PCI, then disks (AHCI/NVMe) so files survive a restart, with a FAT or ext2 filesystem; USB

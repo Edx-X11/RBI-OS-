@@ -31,6 +31,8 @@ GUIDE = [  # (wiki file, page, nav title, description, group)
      "Boot the RBI Kernel in QEMU, VirtualBox or VMware, try it on a PC, or build it yourself.", "Learn"),
     ("Using-the-Shell.md", "shell.html", "Using the shell",
      "The rbi> shell's commands, typing, the UK and US keyboard layouts, the serial port and kernel panics.", "Learn"),
+    ("Programs.md", "programs.html", "Programs",
+     "Programs run outside the RBI Kernel, in Ring 3, with Linux's system call numbers: what runs, how, and the limits.", "Learn"),
     ("How-It-Works.md", "how-it-works.html", "How it works",
      "From power-on to the prompt: Limine, the screen, interrupts, the timer, the keyboard, memory and the shell.", "The RBI Kernel"),
     ("Writing-Kernel-Code.md", "writing-code.html", "Writing kernel code",

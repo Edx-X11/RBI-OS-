@@ -1,7 +1,8 @@
 /* user/chello.c: a C program for Linux, with no C library, run unchanged by the RBI Kernel. (BSD-2-Clause)
  *
  * Built by gcc as a static x86-64 Linux program. Everything it asks the kernel for goes through the `syscall`
- * instruction with Linux's numbers, so it also runs on Linux itself: `gcc ... -o chello user/chello.c && ./chello`.
+ * instruction with Linux's numbers, so it also runs on Linux itself:
+ *   gcc -static -nostdlib -ffreestanding -fno-pie -no-pie -O2 -march=x86-64 -o chello user/chello.c && ./chello
  *
  *   chello            say hello, then try the kernel's services one by one
  *   chello ask        ask for your name and greet you (reads a line from the keyboard)
