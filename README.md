@@ -2,7 +2,7 @@
 
 [![Build and boot](https://github.com/Edx-X11/RBI-OS-/actions/workflows/ci.yml/badge.svg)](https://github.com/Edx-X11/RBI-OS-/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Edx-X11/RBI-OS-?label=release&color=f472b6)](https://github.com/Edx-X11/RBI-OS-/releases/latest)
-[![MIT](https://img.shields.io/badge/licence-MIT-c084fc)](LICENSE)
+[![Kernel: BSD-2-Clause](https://img.shields.io/badge/kernel-BSD--2--Clause-c084fc)](kernel/LICENSE) [![The rest: MIT](https://img.shields.io/badge/the%20rest-MIT-c084fc)](LICENSE)
 
 **[os.etworks.xyz](https://os.etworks.xyz/)** · [Wiki](https://github.com/Edx-X11/RBI-OS-/wiki) · [Releases](https://github.com/Edx-X11/RBI-OS-/releases) · written in [RBIScript](https://script.etworks.xyz/)
 
@@ -56,7 +56,10 @@ What it does today:
 - **Keyboard**: PS/2, read in its interrupt into a ring buffer. **UK layout** by default (`"` on 2, `£` on 3, `@`
   on `'`, `#~` by enter, `\|` by left shift), US available. Shift, caps lock and arrow keys work.
 - **Memory**: a bitmap physical memory manager over Limine's memory map, with 4 KiB pages, and a kernel heap (`kmalloc`, `kfree`, `krealloc`) that catches double frees, checked by a self-test at every boot.
-- **Shell**: `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo`, `layout uk|us`, `clear`, `reboot`.
+- **Files**: a filesystem in memory under `/` (`/etc`, `/home`, `/tmp`), with folders, files up to 1 MiB, and paths
+  that work as on Linux and FreeBSD (`/`, `.`, `..`). Nothing is saved to a disk yet: it starts again at each boot.
+- **Shell**: `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo` (with `>` and `>>`), `ls`, `cd`, `pwd`, `cat`,
+  `write`, `mkdir`, `touch`, `rm`, `layout uk|us`, `clear`, `reboot`. The prompt shows the folder you are in.
 
 ### Try it
 
@@ -118,21 +121,22 @@ booting it on BIOS and UEFI.
 | `kernel/keyboard.rbis`, `kernel/keymap.rbis` | the PS/2 keyboard and UK/US layouts |
 | `kernel/pmm.rbis` | the physical memory manager |
 | `kernel/heap.rbis` | the kernel heap: `kmalloc`, `kfree`, `krealloc` |
+| `kernel/fs.rbis` | the in-memory filesystem: folders, files and paths |
 | `kernel/shell.rbis` | the `rbi>` prompt and its commands |
 
 ### What's next
 
-Each step boots in QEMU and proves itself with a `[PASS]` check before the next one starts:
-
-1. Our own GDT and TSS, 4-level paging, and an ELF loader running a small Ring 3 program that prints through
-   `syscall` (`[PASS] usermode`)
-2. Growable lists and strings for kernel code, from `rbis build`, on the kernel heap (the heap itself is done)
-3. A scheduler with `futex` (`[PASS] sched_futex`), and a RAM disk from a ustar or `.rbicrate` module
-4. PCI, then NVMe reading sector 0 (`[PASS] nvme_read`), then the BSD driver shim
-5. The long road from the RBI OS desktop spec: AF_UNIX sockets and memfd, DRM/KMS (VirtIO-GPU first), and 32-bit
-   compatibility
+The kernel is being built into its own ecosystem, a step at a time, each proven in QEMU before the next:
+programs outside the kernel (Ring 3, paging, `syscall`), system calls that match Linux's numbers so static Linux
+programs run unchanged, a scheduler with `fork` and `exec`, programs loaded from the boot disk, then a desktop of
+its own (mouse, windows, taskbar, Start menu), and disks, USB and networking. The full list, in order, is in the
+[Roadmap](https://github.com/Edx-X11/RBI-OS-/wiki/Roadmap).
 
 ### Licence
 
-[MIT](LICENSE). Everything here is written for RBI OS. Hardware specifications, OSDev documentation and other
-kernels' source (Linux, the BSDs) are read to understand how hardware behaves; GPL code is never copied in.
+The **RBI Kernel** (`kernel/`) is [BSD 2-Clause](kernel/LICENSE), the licence FreeBSD uses. Everything else here
+(the distribution's build scripts, the Software Hub, the tests and the site) is [MIT](LICENSE).
+
+The kernel takes the best of FreeBSD and Linux in the way its licence allows: code from FreeBSD and other
+BSD- or MIT-licensed projects may be ported, with its copyright notice kept; from Linux, which is GPL, only ideas,
+designs and its documented interfaces (the system call numbers, file formats) are used, never its code.

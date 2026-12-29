@@ -1,0 +1,34 @@
+start: true nodes 5 bytes 89
+  /: etc/ home/ tmp/
+  /etc: motd
+mkdir /home/matta: ok
+mkdir again: that name is already taken
+mkdir under nothing: there is no such file or folder
+mkdir under a file: that is not a folder
+a 27-letter name: ok
+a 28-letter name: a name is 1 to 27 characters, without /
+names . and ..: a name is 1 to 27 characters, without / | a name is 1 to 27 characters, without /
+no name: a name is 1 to 27 characters, without /
+cd home/matta: ok /home/matta
+write: 3 append: 5
+notes.txt holds: baa baa! size 8 found by path: true true
+overwrite: 1 size 1 bytes in files 90
+writing to a folder: -1 that is a folder
+5000 bytes in 50 appends: true true block 8192
+past the 1 MiB limit: -1 there is no room left
+  /tmp: abcdefghijklmnopqrstuvwxyz0 apple/ log mango zebra
+/tmp holds 5
+cd to a file: that is not a folder
+cd ..: ok /home cd /..: ok /
+cd /home/matta: ok /home/matta
+rm the folder you are in: that folder is in use | one above: that folder is in use | /: that folder is in use
+cd /: ok
+rm a folder with files: the folder is not empty
+rm the file, then the folder: ok ok
+rm it again: there is no such file or folder
+rm middle, first and last of /tmp: ok ok ok
+  /tmp: apple/ mango
+  /home:
+only / is left: nodes 1 bytes 0 heap blocks 2 (the root and its name) bad frees 0
+deep: ok /home/a/bb/ccc length 14
+in 10 bytes: 9 /a/bb/ccc

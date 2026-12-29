@@ -1,4 +1,4 @@
-// kernel/keyboard.rbis: the PS/2 keyboard. The IRQ reads each scan code into a ring buffer; the shell takes them out. (MIT)
+// kernel/keyboard.rbis: the PS/2 keyboard. The IRQ reads each scan code into a ring buffer; the shell takes them out. (BSD-2-Clause)
 
 const KBD_DATA = 0x60
 const KBD_STATUS = 0x64

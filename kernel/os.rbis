@@ -1,4 +1,4 @@
-// kernel/os.rbis: every part of the kernel, for main.rbis and the tests to import. (MIT)
+// kernel/os.rbis: every part of the kernel, for main.rbis and the tests to import. (BSD-2-Clause)
 import "font8x8.rbis"
 import "console.rbis"
 import "ansi.rbis"
@@ -10,6 +10,7 @@ import "keymap.rbis"
 import "keyboard.rbis"
 import "pmm.rbis"
 import "heap.rbis"
+import "fs.rbis"
 import "shell.rbis"
 
-const VERSION = "0.1"
+const VERSION = "0.2"

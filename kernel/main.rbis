@@ -1,4 +1,4 @@
-// kernel/main.rbis: the RBI Kernel starts here. Limine has put the CPU in 64-bit mode with a stack and a screen. (MIT)
+// kernel/main.rbis: the RBI Kernel starts here. Limine has put the CPU in 64-bit mode with a stack and a screen. (BSD-2-Clause)
 import "os.rbis"
 
 @entry
@@ -12,6 +12,11 @@ fn kmain() {
             log(" ok ", ROSE_GREEN, "Kernel heap: kmalloc and kfree passed their self-test.")
         } else {
             log("warn", ROSE_RED, "Kernel heap: the self-test failed.")
+        }
+        if fs_init() {
+            log(" ok ", ROSE_GREEN, "Filesystem: / is ready, with /etc, /home and /tmp (in memory).")
+        } else {
+            log("warn", ROSE_RED, "Filesystem: no memory for it.")
         }
     } else {
         log("warn", ROSE_RED, "Limine gave no memory map; page allocation is off.")

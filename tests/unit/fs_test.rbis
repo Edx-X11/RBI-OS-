@@ -1,0 +1,115 @@
+// Runs on Linux: the in-memory filesystem on a made-up machine of 256 pages (as heap_test does it).
+import "../../kernel/os.rbis"
+
+let bitmap = reserve(64)
+let arena_raw = reserve(257 * 4096)
+let buf = reserve(256)
+let big = reserve(5000)
+
+// Prints a folder's names on one line, folders with a / after them.
+fn list(path: string) {
+    let dir = fs_resolve(path)
+    if dir == 0 {
+        print("  {path}: {fs_error_text(fs.err)}")
+        return 0
+    }
+    puts("  {path}:")
+    var at = (dir as *mut FsNode).child
+    while at != 0 {
+        let n = at as *mut FsNode
+        puts(" ")
+        puts(n.name as *mut u8)
+        if n.kind == FS_DIR { puts("/") }
+        at = n.next
+    }
+    print("")
+    return 0
+}
+
+fn why(ok) { return ok ? "ok" : fs_error_text(fs.err) }
+
+fn where() {
+    fs_path(fs.cwd, buf, 256)
+    return buf
+}
+
+@entry
+fn main() {
+    let arena = ((arena_raw as u64) + 4095) & ~4095
+    pmm_setup(256, bitmap)
+    pmm_free_range(4096, 255 * 4096)
+    pmm.hhdm = arena
+    ticks = 100
+
+    print("start:", fs_init(), "nodes", fs.nodes, "bytes", fs.bytes)
+    list("/")
+    list("/etc")
+
+    print("mkdir /home/matta:", why(fs_create("/home/matta", FS_DIR) != 0))
+    print("mkdir again:", why(fs_create("/home/matta", FS_DIR) != 0))
+    print("mkdir under nothing:", why(fs_create("/nope/x", FS_DIR) != 0))
+    print("mkdir under a file:", why(fs_create("/etc/motd/x", FS_DIR) != 0))
+    print("a 27-letter name:", why(fs_create("/tmp/abcdefghijklmnopqrstuvwxyz0", FS_FILE) != 0))
+    print("a 28-letter name:", why(fs_create("/tmp/abcdefghijklmnopqrstuvwxyz01", FS_FILE) != 0))
+    print("names . and ..:", why(fs_create("/tmp/.", FS_DIR) != 0), "|", why(fs_create("/tmp/..", FS_DIR) != 0))
+    print("no name:", why(fs_create("/", FS_DIR) != 0))
+
+    print("cd home/matta:", why(fs_chdir("home/matta")), where())
+    let notes = fs_create("notes.txt", FS_FILE)
+    print("write:", fs_write(notes, "baa", 3, false), "append:", fs_write(notes, " baa!", 5, true))
+    let n = notes as *mut FsNode
+    memcpy(buf as *mut u8, n.data as *mut u8, n.size)
+    buf[n.size] = 0
+    print("notes.txt holds:", buf, "size", n.size, "found by path:", fs_resolve("/home/matta/./notes.txt") == notes,
+        fs_resolve("../matta/notes.txt") == notes)
+    print("overwrite:", fs_write(notes, "x", 1, false), "size", n.size, "bytes in files", fs.bytes)
+    print("writing to a folder:", fs_write(fs.cwd, "x", 1, false), fs_error_text(fs.err))
+
+    // a file that outgrows its first block several times keeps its bytes
+    for i in 0..<5000 { big[i] = 65 + i % 26 }
+    let log = fs_create("/tmp/log", FS_FILE)
+    var ok = true
+    for i in 0..<50 { ok = ok and fs_write(log, big + i * 100, 100, true) == 100 }
+    let l = log as *mut FsNode
+    var same = l.size == 5000
+    for i in 0..<5000 { same = same and (l.data as *mut u8)[i] == big[i] }
+    print("5000 bytes in 50 appends:", ok, same, "block", l.cap)
+    print("past the 1 MiB limit:", fs_write(log, big, 1048576, true), fs_error_text(fs.err))
+
+    // names stay in order however they were made
+    fs_create("/tmp/zebra", FS_FILE)
+    fs_create("/tmp/apple", FS_DIR)
+    fs_create("/tmp/mango", FS_FILE)
+    list("/tmp")
+    print("/tmp holds", fs_count(fs_resolve("/tmp")))
+
+    print("cd to a file:", why(fs_chdir("notes.txt")))
+    print("cd ..:", why(fs_chdir("..")), where(), "cd /..:", why(fs_chdir("/..")), where())
+    print("cd /home/matta:", why(fs_chdir("/home/matta")), where())
+    print("rm the folder you are in:", why(fs_remove("/home/matta")), "| one above:", why(fs_remove("/home")), "| /:", why(fs_remove("/")))
+    print("cd /:", why(fs_chdir("/")))
+    print("rm a folder with files:", why(fs_remove("/home/matta")))
+    print("rm the file, then the folder:", why(fs_remove("/home/matta/notes.txt")), why(fs_remove("/home/matta")))
+    print("rm it again:", why(fs_remove("/home/matta")))
+    print("rm middle, first and last of /tmp:", why(fs_remove("/tmp/log")), why(fs_remove("/tmp/abcdefghijklmnopqrstuvwxyz0")), why(fs_remove("/tmp/zebra")))
+    list("/tmp")
+    list("/home")
+
+    // everything given back: remove the rest and compare with the heap before fs_init
+    fs_remove("/tmp/apple")
+    fs_remove("/tmp/mango")
+    fs_remove("/tmp")
+    fs_remove("/home")
+    fs_remove("/etc/motd")
+    fs_remove("/etc")
+    print("only / is left: nodes", fs.nodes, "bytes", fs.bytes, "heap blocks", heap.blocks, "(the root and its name)", "bad frees", heap.bad_frees)
+
+    // a deep path prints in full
+    fs_init()
+    fs_create("/home/a", FS_DIR)
+    fs_create("/home/a/bb", FS_DIR)
+    fs_create("/home/a/bb/ccc", FS_DIR)
+    print("deep:", why(fs_chdir("/home/a/bb/ccc")), where(), "length", fs_path(fs.cwd, buf, 256))
+    print("in 10 bytes:", fs_path(fs.cwd, buf, 10), buf)
+    return 0
+}

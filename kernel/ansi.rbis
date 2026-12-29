@@ -1,5 +1,5 @@
 // kernel/ansi.rbis: the escape codes terminals use, so the kernel's screen and a terminal on its
-// serial port (RB-Term, PuTTY, screen) show the same colours. (MIT)
+// serial port (RB-Term, PuTTY, screen) show the same colours. (BSD-2-Clause)
 //
 // The console sends ESC [ 38;2;r;g;b m for every colour it switches to. Everything printed goes
 // through putc to the serial port as it is, and to the screen through ansi_feed, which reads:

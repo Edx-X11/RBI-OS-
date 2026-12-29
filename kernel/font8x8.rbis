@@ -1,4 +1,4 @@
-// kernel/font8x8.rbis: The RBI Kernel's 8x8 bitmap font, printable ASCII 32 to 126 plus the UK £ and ¬. (MIT)
+// kernel/font8x8.rbis: The RBI Kernel's 8x8 bitmap font, printable ASCII 32 to 126 plus the UK £ and ¬. (BSD-2-Clause)
 // Each u64 holds 8 rows of 8 pixels, top row in the highest byte, the leftmost pixel in each byte's top bit.
 
 const FONT_8X8: list<u64> = [

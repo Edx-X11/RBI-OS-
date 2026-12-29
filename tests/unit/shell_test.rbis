@@ -3,6 +3,7 @@
 import "../../kernel/os.rbis"
 
 let bitmap = reserve(64)
+let arena_raw = reserve(257 * 4096)     // the made-up machine's memory, for the heap the files live on
 
 fn type_line(text: string) {
     var i = 0
@@ -18,7 +19,9 @@ fn type_line(text: string) {
 fn main() {
     pmm_setup(256, bitmap)
     pmm_free_range(0x1000, 255 * 4096)
+    pmm.hhdm = ((arena_raw as u64) + 4095) & ~4095
     ticks = 12345
+    fs_init()
     prompt()
     type_line("help")
     type_line("about")
@@ -31,6 +34,36 @@ fn main() {
     type_line("layout dvorak")
     type_line("layout uk")
     type_line("dance")
+    // files
+    type_line("ls")
+    type_line("cat /etc/motd")
+    type_line("pwd")
+    type_line("cd home")
+    type_line("mkdir matta")
+    type_line("cd matta  ")
+    type_line("echo first line > notes.txt")
+    type_line("echo second line>>notes.txt")
+    type_line("cat notes.txt")
+    type_line("write todo.txt   feed the sheep")
+    type_line("touch empty")
+    type_line("ls")
+    type_line("ls ..")
+    type_line("ls notes.txt")
+    type_line("cat nothing.txt")
+    type_line("cat ..")
+    type_line("cd notes.txt")
+    type_line("mkdir matta/deep/er")
+    type_line("rm ..")
+    type_line("rm empty")
+    type_line("rm /home/matta/notes.txt")
+    type_line("write todo.txt")
+    type_line("cat todo.txt")
+    type_line("echo > ")
+    type_line("cat")
+    type_line("cd")
+    type_line("pwd")
+    type_line("ls /tmp")
+    type_line("mem")
     type_line("")
     // backspace: "helq" then back one, then "p"
     shell_key(ord("h"))

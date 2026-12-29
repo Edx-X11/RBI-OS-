@@ -112,6 +112,21 @@ free pages in a row, for anything bigger than a page.
 At boot, `heap_selftest()` runs every slot size, writes and reads back, frees and reuses, makes a three-page block
 and tries both mistakes; the boot log says it passed, and `mem` shows the heap's blocks, bytes and pages.
 
+## 5¾. Files (`fs.rbis`)
+
+The kernel's first filesystem lives in memory, on the heap. Every folder and file is an `FsNode` from `kmalloc`:
+its kind, its name, the folder it is in, and for a folder its first child. Children link to each other in name
+order, so `ls` needs no sorting. A file's bytes are one block that doubles when a write outgrows it, up to 1 MiB.
+
+- `fs_resolve(path)` walks a path one name at a time, from `/` or from the current folder, with `.` and `..`.
+- `fs_create`, `fs_write` (replace or append), `fs_remove` and `fs_chdir` do the work; each failure leaves a reason
+  in `fs.err` (no such file, name taken, not a folder, folder not empty, in use, no room).
+- `/` can't be removed, nor can the folder you are in or one above it.
+- Removing a file gives every block back: the unit test ends with the heap holding only `/`.
+
+Nothing reaches a disk yet. That comes after the disk drivers; until then the next step is unpacking an archive
+loaded by Limine into `/` at boot.
+
 ## 6. The shell (`shell.rbis`)
 
 `shell_key` adds each key to a 128-byte line buffer and echoes it. Enter runs the line: `first_word` splits off the
