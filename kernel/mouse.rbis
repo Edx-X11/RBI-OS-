@@ -110,35 +110,72 @@ fn ps2_wait_read() {
     return spins > 0
 }
 
-// Sends one command byte to the mouse and reads its answer (0xFA means "done"). -1 if nothing answered.
-fn mouse_command(value) {
-    ps2_wait_write()
-    outb(KBD_STATUS, 0xD4)              // "the next byte is for the mouse"
-    ps2_wait_write()
-    outb(KBD_DATA, value)
-    return -1 unless ps2_wait_read()
-    return inb(KBD_DATA)
+// Takes whatever is waiting in the controller: mouse bytes are dropped (they would be half a packet), keyboard
+// bytes go to the keyboard's queue so no key is lost.
+fn ps2_drain() {
+    var spins = 64
+    while spins > 0 {
+        let status = inb(KBD_STATUS)
+        break if (status & 1) == 0
+        let b = inb(KBD_DATA)
+        if (status & 0x20) == 0 { keyboard_queue(b) }
+        spins -= 1
+    }
+    return 0
 }
 
-// Switches the mouse on: its port, its interrupt (IRQ 12), default settings, then "start sending".
+// Sends one command byte to the mouse and waits for its "done" (0xFA). Anything the keyboard says meanwhile is
+// kept for the keyboard. True if the mouse answered; it is asked up to three times.
+fn mouse_command(value) {
+    for attempt in 0..<3 {
+        ps2_wait_write()
+        outb(KBD_STATUS, 0xD4)              // "the next byte is for the mouse"
+        ps2_wait_write()
+        outb(KBD_DATA, value)
+        var spins = 400000
+        while spins > 0 {
+            let status = inb(KBD_STATUS)
+            if (status & 1) != 0 {
+                let b = inb(KBD_DATA)
+                if (status & 0x20) == 0 {
+                    keyboard_queue(b)
+                } else {
+                    return true if b == 0xFA
+                    break if b == 0xFE      // "say that again"
+                }
+            }
+            spins -= 1
+        }
+    }
+    return false
+}
+
+// Switches the mouse on: its port, its interrupt (IRQ 12), default settings, then "start sending". The keyboard's
+// port is held shut meanwhile, so a key pressed at the wrong moment can't be mistaken for one of the answers.
 fn mouse_init() {
     return true if mouse.ok == 1
     cli()
     ps2_wait_write()
-    outb(KBD_STATUS, 0xA8)              // enable the second port
+    outb(KBD_STATUS, 0xAD)              // keyboard port off (keys wait in the keyboard itself)
+    ps2_drain()
+    ps2_wait_write()
+    outb(KBD_STATUS, 0xA8)              // mouse port on
     ps2_wait_write()
     outb(KBD_STATUS, 0x20)              // read the controller's settings...
-    var config = 0
+    var config = 0x47
     if ps2_wait_read() { config = inb(KBD_DATA) }
-    config = (config | 2) & ~0x20       // ...turn the mouse's interrupt on and its clock back on
+    config = (config | 3) & ~0x30       // ...both interrupts on, both clocks running
     ps2_wait_write()
     outb(KBD_STATUS, 0x60)
     ps2_wait_write()
     outb(KBD_DATA, config)
     let defaults = mouse_command(0xF6)
     let started = mouse_command(0xF4)
-    while (inb(KBD_STATUS) & 1) != 0 { inb(KBD_DATA) }
-    mouse.ok = defaults == 0xFA and started == 0xFA ? 1 : 0
+    ps2_drain()
+    ps2_wait_write()
+    outb(KBD_STATUS, 0xAE)              // keyboard port on again
+    mouse.phase = 0
+    mouse.ok = defaults and started ? 1 : 0
     if mouse.ok == 1 { pic_unmask(12) }
     sti()
     return mouse.ok == 1

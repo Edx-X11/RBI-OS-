@@ -8,10 +8,34 @@ var kbd_head = 0      // moved by the interrupt
 var kbd_tail = 0      // moved by the reader
 var kbd_ctrl = false  // a Ctrl key is held
 var kbd_break = false // Ctrl+C was pressed: the running program should stop
+var kbd_alt = false   // an Alt key is held
+var kbd_zap = false   // Ctrl+Alt+Backspace was pressed: leave the desktop
 
 fn keyboard_init() {
     while (inb(KBD_STATUS) & 1) != 0 { inb(KBD_DATA) }   // drop anything left over from the firmware
     pic_unmask(1)
+    return 0
+}
+
+// Puts one byte from the keyboard into its queue (Ctrl+C is noticed here, as it comes in).
+fn keyboard_queue(sc) {
+    if sc == 0x1D { kbd_ctrl = true }
+    if sc == 0x9D { kbd_ctrl = false }
+    if kbd_ctrl and sc == 0x2E {      // Ctrl+C
+        kbd_break = true
+        return 0
+    }
+    if sc == 0x38 { kbd_alt = true }
+    if sc == 0xB8 { kbd_alt = false }
+    if kbd_ctrl and kbd_alt and sc == 0x0E {      // Ctrl+Alt+Backspace
+        kbd_zap = true
+        return 0
+    }
+    let next = (kbd_head + 1) % 256
+    if next != kbd_tail {         // when full, drop the key rather than overwrite unread ones
+        kbd_ring[kbd_head] = sc
+        kbd_head = next
+    }
     return 0
 }
 
@@ -24,17 +48,7 @@ fn keyboard_irq() {
         mouse_irq_byte(sc)
         return 0
     }
-    if sc == 0x1D { kbd_ctrl = true }
-    if sc == 0x9D { kbd_ctrl = false }
-    if kbd_ctrl and sc == 0x2E {      // Ctrl+C
-        kbd_break = true
-        return 0
-    }
-    let next = (kbd_head + 1) % 256
-    if next != kbd_tail {         // when full, drop the key rather than overwrite unread ones
-        kbd_ring[kbd_head] = sc
-        kbd_head = next
-    }
+    keyboard_queue(sc)
     return 0
 }
 

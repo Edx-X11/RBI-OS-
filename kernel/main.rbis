@@ -31,6 +31,11 @@ fn kmain() {
     log(" ok ", ROSE_GREEN, "Timer at {TICKS_PER_SECOND} Hz and the PS/2 keyboard ({layout_name()} layout) are on.")
     sleep_ms(20)
     if ticks == 0 { log("warn", ROSE_RED, "The timer isn't ticking.") }
+    if mouse_init() {
+        log(" ok ", ROSE_GREEN, "Mouse: a PS/2 mouse answered.")
+    } else {
+        log("warn", ROSE_RED, "No PS/2 mouse answered; the desktop will have no pointer.")
+    }
     if rtc_init() {
         date_from_unix(unix_now())
         log(" ok ", ROSE_GREEN, "Clock: {date.year}-{two(date.month)}-{two(date.day)} {two(date.hour)}:{two(date.minute)} UTC, from the PC's clock.")

@@ -26,6 +26,8 @@
   `clock_gettime`); programs get `PATH` and `HOME`, and `execve` passes the environment on.
 - **Hardening:** `stress` tries to break the kernel from a program and can't; a program's fault is reported to
   its parent as the signal Linux would send (SIGSEGV, SIGILL, SIGFPE).
+- **Windows for programs (0.8):** a program asks for a window and draws in a picture it shares with the desktop;
+  keys and the mouse reach it as events. `paint` and `clock` are the first. `[PASS] windows`
 - **The desktop (0.7):** `desktop` at the prompt: windows you can drag, a taskbar with a Start menu and a clock,
   a terminal running `sh`, a file browser, a PS/2 mouse. See [[The Desktop|Desktop]]. `[PASS] desktop`
 - **The boot disk (0.6):** programs and files come from a tar archive that Limine loads with the kernel and the
@@ -54,10 +56,10 @@ Each step boots in QEMU and proves itself with a `[PASS]` check on the serial po
 4. ~~Programs from the boot disk~~ **done in 0.6.** Limine loads `disk.tar` with the kernel and the kernel unpacks
    it into `/`. `[PASS] bootdisk`. Still to come here: a static BusyBox for the usual Unix commands (it needs
    more system calls, and files bigger than 1 MiB).
-5. **A desktop of its own.** The first part is in (0.7): a PS/2 mouse, windows you can drag, a taskbar with a
-   Start menu and a clock, a terminal window running `sh`, and a file browser, in E_DX Rose. `[PASS] desktop`.
-   Still to come: programs opening windows of their own (shared memory with the screen, and events sent to
-   programs), more than one terminal, resizing, and starting straight into the desktop.
+5. **A desktop of its own.** In so far: a PS/2 mouse, windows you can drag, a taskbar with a Start menu and a
+   clock, a terminal window running `sh`, a file browser (0.7); and programs opening windows of their own, with
+   Paint and Clock as the first two (0.8). `[PASS] desktop`, `[PASS] windows`. Still to come: more than one
+   terminal, resizing, starting straight into the desktop, and a toolkit so programs needn't draw every pixel.
 6. **Hardware.** PCI, then disks (AHCI/NVMe) so files survive a restart, with a FAT or ext2 filesystem; USB
    keyboards and mice; a network card and a TCP/IP stack (FreeBSD's is the model, and may be ported).
 7. **The long road.** Dynamic linking and a C library so ordinary Linux programs run, graphics drivers, sound.

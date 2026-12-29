@@ -204,6 +204,7 @@ try:
                  "Kernel heap: kmalloc and kfree passed their self-test", "Interrupt table loaded", "Timer at 100 Hz"):
         check(line in boot, "boot log: " + line)
     check("The timer isn't ticking" not in boot, "the timer ticks")
+    check("Mouse: a PS/2 mouse answered." in boot, "boot log: the PS/2 mouse answered")
 
     pixels, w, h = screenshot(f"{firmware}-boot")
     rose = bytes([0xF4, 0x72, 0xB6])
@@ -266,7 +267,7 @@ try:
 
     # Programs: outside the kernel, in Ring 3, each in its own address space, asking through system calls.
     check("Programs run in Ring 3" in boot, "boot log: Ring 3 is set up and the programs are in /bin")
-    run("ls /bin", re.compile(r"chello +\d+ bytes\s+(clib\w* +\d+ bytes\s+)*crash +\d+ bytes\s+echo +\d+ bytes\s+env +\d+ bytes\s+hello +\d+ bytes"), "/bin holds the programs")
+    run("ls /bin", re.compile(r"chello +\d+ bytes\s+(cl\w+ +\d+ bytes\s+)*crash +\d+ bytes\s+echo +\d+ bytes\s+env +\d+ bytes\s+hello +\d+ bytes"), "/bin holds the programs")
     out_hello = run("hello", "fib(20) = 6765 with its own stack, in its own address space.\nrbi> ",
                     "usermode: a program runs in Ring 3, prints through a system call, and exits back to the shell")
     check("Hello from Ring 3!" in out_hello and "KERNEL PANIC" not in log_text(), "usermode: its output is whole and the kernel is fine")
@@ -325,7 +326,7 @@ try:
     run("echo one two | wc", "\n1 2 8\nrbi$ ", "userland: echo one two | wc, two programs joined by a pipe")
     run("hello | wc", re.compile(r"\n2 \d+ \d+\nrbi\$ "), "userland: hello | wc counts hello's two lines")
     out_ls = run("ls /bin", re.compile(r"cat\n(.|\n)*sh\n(.|\n)*wc\nrbi\$ "), "userland: ls lists /bin")
-    check(all("\n" + name + "\n" in out_ls for name in ("cat", "chello", "crash", "echo", "env", "hello", "ls", "sh", "stress", "tasks", "wc")),
+    check(all("\n" + name + "\n" in out_ls for name in ("cat", "chello", "clock", "crash", "echo", "env", "hello", "ls", "paint", "sh", "stress", "tasks", "wc")),
           "userland: every program is in /bin")
     run("echo saved by sh > /tmp/s.txt", "rbi$ ", "userland: > sends output to a file")
     run("cat /tmp/s.txt", "\nsaved by sh\nrbi$ ", "userland: cat shows it")
@@ -417,56 +418,120 @@ try:
         check(after_text > before_text + 200, f"desktop: the program's output is drawn too ({before_text} then {after_text} text pixels)")
 
         pointer = [dw // 2, dh // 2]          # where the pointer is: the kernel starts it in the middle
+        mouse_parts = has_mouse == 1
+        if not mouse_parts:                   # no pointer: leave by the keyboard, so the checks after this still mean something
+            press("ctrl-alt-backspace")
+            wait_for("[desktop] left", start, 20)
 
-        def move_to(x, y):
-            while pointer[0] != x or pointer[1] != y:
-                dx = max(-100, min(100, x - pointer[0]))
-                dy = max(-100, min(100, y - pointer[1]))
-                hmp(f"mouse_move {dx} {dy}")
-                pointer[0] = max(0, min(dw - 1, pointer[0] + dx))
-                pointer[1] = max(0, min(dh - 1, pointer[1] + dy))
-                time.sleep(0.04)
+        if mouse_parts:
+            def move_to(x, y):
+                while pointer[0] != x or pointer[1] != y:
+                    dx = max(-100, min(100, x - pointer[0]))
+                    dy = max(-100, min(100, y - pointer[1]))
+                    hmp(f"mouse_move {dx} {dy}")
+                    pointer[0] = max(0, min(dw - 1, pointer[0] + dx))
+                    pointer[1] = max(0, min(dh - 1, pointer[1] + dy))
+                    time.sleep(0.04)
 
-        def click_at(x, y, expect, what):
+            def click_at(x, y, expect, what):
+                begin = len(log_text())
+                move_to(x, y)
+                time.sleep(0.15)
+                hmp("mouse_button 1")
+                time.sleep(0.15)
+                hmp("mouse_button 0")
+                got = wait_for(expect, begin, 20)
+                check(got is not None, what)
+                return (got or log_text())[begin:]
+
+            menu_top = dh - 40 - (7 * 34 + 44)
+
+            # A program with a window of its own: paint, started from the terminal, drawn in with the mouse.
             begin = len(log_text())
-            move_to(x, y)
+            type_text("paint\n")
+            log = wait_for(re.compile(r"\[desktop\] window opened: Paint, 480 by 340, at \d+,\d+, by task \d+"), begin, 30)
+            m2 = re.search(r"window opened: Paint, 480 by 340, at (\d+),(\d+)", (log or "")[begin:])
+            check(m2 is not None, "windows: paint, typed in the terminal, opens a window of its own")
+            if m2:
+                cx, cy = int(m2.group(1)) + 1, int(m2.group(2)) + 28          # the top-left of its picture on the screen
+                time.sleep(0.8)
+                shot, sw, sh_ = screenshot(f"{firmware}-paint-empty")
+                check(rgb(shot, sw, cx + 240, cy + 200) == 0xFDF7FA, "windows: the program's picture is on the screen (white paper)")
+                check(rgb(shot, sw, cx + 17, cy + 15) == 0x18131D, "windows: and its toolbar's first colour")
+                move_to(cx + 100, cy + 100)
+                time.sleep(0.15)
+                hmp("mouse_button 1")
+                time.sleep(0.15)
+                move_to(cx + 300, cy + 200)
+                time.sleep(0.15)
+                hmp("mouse_button 0")
+                time.sleep(0.8)
+                shot, sw, sh_ = screenshot(f"{firmware}-paint-line")
+                # The test moves the mouse 100 at a time each way, so the stroke goes (100,100) to (200,200) to (300,200).
+                check(all(rgb(shot, sw, cx + px, cy + py) == 0xF472B6 for px, py in ((100, 100), (150, 150), (200, 200), (250, 200), (298, 198))),   # the pointer itself covers (300,200)
+                      "windows: dragging the mouse in it draws a pink line, start to end with no gaps between")
+                check(rgb(shot, sw, cx + 400, cy + 100) == 0xFDF7FA, "windows: and nothing where the mouse didn't go")
+                click_at(cx + 6 + 4 * 30 + 10, cy + 15, "[desktop] click at", "windows: a click on a colour in its toolbar")
+                click_at(cx + 400, cy + 300, "[desktop] click at", "windows: a click on the paper")
+                time.sleep(0.8)
+                shot, sw, sh_ = screenshot(f"{firmware}-paint")
+                check(rgb(shot, sw, cx + 398, cy + 298) == 0x86EFAC,   # beside the pointer, inside the brush
+                      "windows: the click drew a dot in the colour picked (green)")
+                print_small(shot, sw, sh_, f"{firmware}-paint")
+                begin = len(log_text())
+                press("q")
+                check(wait_for("[desktop] window closed: Paint", begin, 20) is not None, "windows: the key q went to paint, which left, and its window closed")
+                check(wait_for("paint: 2 strokes.", begin, 20) is not None and wait_for("rbi$ ", begin, 20) is not None, "windows: back in the terminal, paint reported its two strokes and sh has its prompt")
+
+            # One from the Start menu: the clock.
+            click_at(20, dh - 10, "[desktop] start menu opened", "windows: the Start menu")
+            out_clock = click_at(60, menu_top + 42 + 4 * 34 + 10, re.compile(r"\[desktop\] window opened: Clock, 300 by 150, at \d+,\d+"), "windows: Clock in the Start menu starts the clock in a window")
+            m3 = re.search(r"window opened: Clock, 300 by 150, at (\d+),(\d+)", out_clock)
+            if m3:
+                kx, ky = int(m3.group(1)), int(m3.group(2))
+                time.sleep(1.5)
+                shot, sw, sh_ = screenshot(f"{firmware}-clock")
+                pink = count_colour(shot, sw, kx + 1, ky + 28, kx + 301, ky + 178, 0xF472B6)
+                check(pink > 100, f"windows: the clock shows the time ({pink} pink pixels sampled)")
+                click_at(kx + 302 - 10, ky + 10, "[desktop] window closed: Clock", "windows: its close button asks it to leave, and it does")
+            run("echo sh is still here", "\nsh is still here\nrbi$ ", "windows: the terminal's shell carried on throughout")
+            out_click = click_at(20, dh - 10, "[desktop] start menu opened", "desktop: a click on the Start button opens the Start menu")
+            check(f"[desktop] click at 20,{dh - 10}" in out_click, "desktop: the pointer was exactly where the mouse was moved to")
+            time.sleep(0.5)
+            shot, sw, sh_ = screenshot(f"{firmware}-desktop-menu")
+            check(rgb(shot, sw, 200, menu_top + 100) == 0x261E2E, "desktop: the Start menu is drawn above the Start button")
+            click_at(60, menu_top + 42 + 34 + 10, "[desktop] menu: Files", "desktop: picking Files in the Start menu opens the file browser")
+            fx, fy = dw - 420 - 40, 70
+            click_at(fx + 30, fy + 28 + 34 + 5, "[desktop] files: opened /bin", "desktop: a click on bin/ in the file browser opens /bin")
+            click_at(fx + 30, fy + 28 + 34 + 22 + 5, re.compile(r"\[desktop\] files: picked cat, \d+ bytes"), "desktop: a click on a file picks it")
+            begin = len(log_text())
+            move_to(fx + 100, fy + 10)
             time.sleep(0.15)
             hmp("mouse_button 1")
             time.sleep(0.15)
+            move_to(fx + 100 - 230, fy + 10 + 140)
+            time.sleep(0.15)
             hmp("mouse_button 0")
-            got = wait_for(expect, begin, 20)
-            check(got is not None, what)
-            return (got or log_text())[begin:]
-
-        menu_top = dh - 40 - (5 * 34 + 44)
-        out_click = click_at(20, dh - 10, "[desktop] start menu opened", "desktop: a click on the Start button opens the Start menu")
-        check(f"[desktop] click at 20,{dh - 10}" in out_click, "desktop: the pointer was exactly where the mouse was moved to")
-        time.sleep(0.5)
-        shot, sw, sh_ = screenshot(f"{firmware}-desktop-menu")
-        check(rgb(shot, sw, 200, menu_top + 100) == 0x261E2E, "desktop: the Start menu is drawn above the Start button")
-        click_at(60, menu_top + 42 + 34 + 10, "[desktop] menu: Files", "desktop: picking Files in the Start menu opens the file browser")
-        fx, fy = dw - 420 - 40, 70
-        click_at(fx + 30, fy + 28 + 34 + 5, "[desktop] files: opened /bin", "desktop: a click on bin/ in the file browser opens /bin")
-        click_at(fx + 30, fy + 28 + 34 + 22 + 5, re.compile(r"\[desktop\] files: picked cat, \d+ bytes"), "desktop: a click on a file picks it")
-        begin = len(log_text())
-        move_to(fx + 100, fy + 10)
-        time.sleep(0.15)
-        hmp("mouse_button 1")
-        time.sleep(0.15)
-        move_to(fx + 100 - 230, fy + 10 + 140)
-        time.sleep(0.15)
-        hmp("mouse_button 0")
-        check(wait_for(f"[desktop] moved Files to {fx - 230},{fy + 140}", begin, 20) is not None,
-              f"desktop: dragging the file browser by its title bar moves it, to exactly {fx - 230},{fy + 140}")
-        time.sleep(0.6)
-        shot, sw, sh_ = screenshot(f"{firmware}-desktop")
-        check(rgb(shot, sw, fx - 230 + 200, fy + 140 + 200) in (0x18131D, 0x261E2E, 0x4A3757, 0xFDF7FA, 0xF472B6, 0x948999),
-              "desktop: the file browser is drawn at its new place, over the terminal")
-        print_small(shot, sw, sh_, f"{firmware}-desktop")
-        click_at(20, dh - 10, "[desktop] start menu opened", "desktop: the Start menu opens again")
-        click_at(60, menu_top + 42 + 3 * 34 + 10, "[desktop] left", "desktop: Leave the desktop goes back to the kernel's shell")
+            check(wait_for(f"[desktop] moved Files to {fx - 230},{fy + 140}", begin, 20) is not None,
+                  f"desktop: dragging the file browser by its title bar moves it, to exactly {fx - 230},{fy + 140}")
+            time.sleep(0.6)
+            shot, sw, sh_ = screenshot(f"{firmware}-desktop")
+            check(rgb(shot, sw, fx - 230 + 200, fy + 140 + 200) in (0x18131D, 0x261E2E, 0x4A3757, 0xFDF7FA, 0xF472B6, 0x948999),
+                  "desktop: the file browser is drawn at its new place, over the terminal")
+            print_small(shot, sw, sh_, f"{firmware}-desktop")
+            click_at(20, dh - 10, "[desktop] start menu opened", "desktop: the Start menu opens again")
+            click_at(60, menu_top + 42 + 5 * 34 + 10, "[desktop] left", "desktop: Leave the desktop goes back to the kernel's shell")
         time.sleep(0.5)
         run("echo back from the desktop", "\nback from the desktop\n", "desktop: and it takes commands")
+        # In again, and out by the keyboard alone: Ctrl+Alt+Backspace.
+        begin = len(log_text())
+        type_text("desktop\n")
+        check(wait_for("[desktop] started", begin, 40) is not None and wait_for("rbi$ ", begin, 30) is not None, "desktop: it starts a second time")
+        time.sleep(0.5)
+        press("ctrl-alt-backspace")
+        check(wait_for("[desktop] left", begin, 20) is not None, "desktop: Ctrl+Alt+Backspace leaves it without the mouse")
+        time.sleep(0.5)
+        run("echo and back again", "\nand back again\n", "desktop: and the kernel's shell is there again")
         check("KERNEL PANIC" not in log_text(), "desktop: no kernel panic")
 
     # UK layout: shift+2 is ", shift+3 is £, shift+' is @, the key by enter is #
