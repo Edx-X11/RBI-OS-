@@ -44,6 +44,7 @@ jobs:
       - name: Boot the kernel for the home page's screenshots
         run: |
           sh tools/get-rbis.sh /tmp/rbis.jar
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools     # for the C programs that use a C library
           sh tools/get-boot-tools.sh
           RBIS="java -jar /tmp/rbis.jar" LIMINE_DIR=/tmp/limine-binary sh build.sh
           python3 tests/qemu_test.py build/rbi-kernel.iso bios build/test-bios

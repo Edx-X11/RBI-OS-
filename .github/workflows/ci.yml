@@ -51,6 +51,8 @@ jobs:
           java-version: '21'
       - name: Get rbis (RBIScript)
         run: sh tools/get-rbis.sh /tmp/rbis.jar
+      - name: Get musl (a C library, for the C programs in /bin that use one)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools && musl-gcc --version | head -1
       - name: Unit tests (the kernel's logic, run as Linux programs)
         run: sh tests/run_unit.sh /tmp/rbis.jar
       - name: Get QEMU, OVMF, xorriso and Limine

@@ -64,8 +64,10 @@ fn main() {
     h.machine = 0xB7
     print("for ARM:", elf_error_text(elf_check(copy, size)))
     h.machine = 0x3E
+    h.kind = 1
+    print("an object file:", elf_error_text(elf_check(copy, size)))
     h.kind = 3
-    print("position-independent:", elf_error_text(elf_check(copy, size)))
+    print("position-independent (static PIE):", elf_error_text(elf_check(copy, size)), "; it would go 256 MiB up:", elf.entry - elf.base >= 0x400000 and elf.base == ELF_PIE_BASE)
     h.kind = 2
     let seg = (copy + h.phoff) as *mut ElfSegment
     let was = seg.vaddr
@@ -78,6 +80,10 @@ fn main() {
     seg.filesz = 0x7FFFFFFFFFFFFFF0
     print("a segment bigger than the file:", elf_error_text(elf_check(copy, size)))
     seg.filesz = filesz
+    let kind = seg.kind
+    seg.kind = ELF_PT_INTERP
+    print("one that wants shared libraries:", elf_error_text(elf_check(copy, size)))
+    seg.kind = kind
     h.phnum = 60000
     print("a segment list past the end:", elf_error_text(elf_check(copy, size)))
     print("nothing was loaded for any of those: free pages", pmm_free_pages() == start)
@@ -170,6 +176,7 @@ fn main() {
     print("shrink:", call(12, heap + 100, 0, 0) - heap, "the freed page:", vm_reach(proc.space, heap + 4096, false), "a silly request:", call(12, 16, 0, 0) - heap)
     let m = call(9, 0, 3 * 4096, 3)
     print("mmap:", m == USER_MMAP_BASE, "writable:", vm_reach(proc.space, m + 3 * 4096 - 1, true) != 0, "next one leaves a gap:", call(9, 0, 4096, 1) - m, "read-only:", vm_reach(proc.space, m + 16384, true))
+    print("mprotect to read-only:", call(10, m, 4096, 1), vm_reach(proc.space, m, true), "the next page still writable:", vm_reach(proc.space, m + 4096, true) != 0, "; back:", call(10, m, 4096, 3), vm_reach(proc.space, m, true) != 0, "; of the kernel:", call(10, 0 - 4096 * 1024, 4096, 3))
     print("munmap:", call(11, m, 3 * 4096, 0), "gone:", vm_reach(proc.space, m, false), "munmap of the kernel:", call(11, 0 - 4096 * 1024, 4096, 0))
     print("mmap of 1 TiB:", call(9, 0, 0x10000000000, 3), "uname:", call(63, U, 0, 0))
     vm_copy_in(proc.space, buf, U, 4)

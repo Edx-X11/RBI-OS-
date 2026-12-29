@@ -248,7 +248,7 @@ try:
 
     # Programs: outside the kernel, in Ring 3, each in its own address space, asking through system calls.
     check("Programs run in Ring 3" in boot, "boot log: Ring 3 is set up and the programs are in /bin")
-    run("ls /bin", re.compile(r"chello +\d+ bytes\s+crash +\d+ bytes\s+echo +\d+ bytes\s+hello +\d+ bytes"), "/bin holds the programs")
+    run("ls /bin", re.compile(r"chello +\d+ bytes\s+(clib\w* +\d+ bytes\s+)*crash +\d+ bytes\s+echo +\d+ bytes\s+hello +\d+ bytes"), "/bin holds the programs")
     out_hello = run("hello", "fib(20) = 6765 with its own stack, in its own address space.\nrbi> ",
                     "usermode: a program runs in Ring 3, prints through a system call, and exits back to the shell")
     check("Hello from Ring 3!" in out_hello and "KERNEL PANIC" not in log_text(), "usermode: its output is whole and the kernel is fine")
@@ -293,7 +293,7 @@ try:
     run("echo one two | wc", "\n1 2 8\nrbi$ ", "userland: echo one two | wc, two programs joined by a pipe")
     run("hello | wc", re.compile(r"\n2 \d+ \d+\nrbi\$ "), "userland: hello | wc counts hello's two lines")
     out_ls = run("ls /bin", re.compile(r"cat\n(.|\n)*sh\n(.|\n)*wc\nrbi\$ "), "userland: ls lists /bin")
-    check(all(name + "\n" in out_ls for name in ("cat", "chello", "crash", "echo", "hello", "ls", "sh", "tasks", "wc")),
+    check(all("\n" + name + "\n" in out_ls for name in ("cat", "chello", "crash", "echo", "hello", "ls", "sh", "tasks", "wc")),
           "userland: every program is in /bin")
     run("echo saved by sh > /tmp/s.txt", "rbi$ ", "userland: > sends output to a file")
     run("cat /tmp/s.txt", "\nsaved by sh\nrbi$ ", "userland: cat shows it")
@@ -306,6 +306,17 @@ try:
     run("crash", "rbi$ ", "userland: a program that crashes doesn't take the shell with it")
     run("echo a |", "a | needs a program on each side", "userland: a broken line is explained")
     print_small(*screenshot(f"{firmware}-userland"), f"{firmware}-userland")
+    # Programs linked against a real C library (musl), when the image was built with musl-gcc around.
+    if "clib\n" in out_ls:
+        for prog, kind in (("clib", "fixed addresses"), ("clibpie", "a static position-independent program")):
+            out_libc = run(prog + " one", re.compile(r"\d+ of \d+ checks passed\.\nrbi\$ "), f"libc: {prog} ({kind}) runs to the end", timeout=90)
+            m = re.search(r"(\d+) of (\d+) checks passed", out_libc)
+            check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 12 and "WRONG" not in out_libc,
+                  f"libc: {prog}: all its checks passed ({m.group(0) if m else 'no count'}): printf, malloc, stdio files, qsort, readdir, fork, pipes, usleep, execlp")
+            check("hasn't got yet" not in out_libc, f"libc: {prog} asked for no system call the kernel lacks")
+            check(f'I was started as "{prog}" with 1 argument.' in out_libc, f"libc: {prog} got its arguments")
+    else:
+        print("[SKIP] libc: no musl-gcc when the image was built, so clib isn't in /bin", flush=True)
     run("exit 0", "\nrbi> ", "userland: exit goes back to the kernel's shell, which is still in /")
     before = run("mem", re.compile(r"Pages \(4 KiB\): +(\d+) free"), "mem")
     for _ in range(3):

@@ -4,6 +4,9 @@ them in /bin when it starts. (Until the kernel reads a disk, this is how program
 
   user/NAME.rbis   built with `rbis build --target linux`: a static Linux program
   user/NAME.c      built with gcc as a static Linux program with no C library (skipped, with a note, without gcc)
+  user/libc/NAME.c built with musl-gcc against the musl C library, twice: NAME (fixed addresses) and NAMEpie
+                   (a static position-independent program). Skipped, with a note, without musl-gcc
+                   (Debian and Ubuntu: apt install musl-tools; Arch: pacman -S musl).
 
 usage: embed-programs.py "RBIS COMMAND" [OUT.rbis]      e.g. embed-programs.py "java -jar /tmp/rbis.jar"
 """
@@ -31,6 +34,20 @@ for src in sorted(glob.glob(os.path.join(root, "user", "*.rbis")) + glob.glob(os
     if r.returncode != 0 or not os.path.exists(exe):
         sys.exit(f"embed-programs: {src} didn't build:\n{r.stdout}{r.stderr}")
     programs.append((name, open(exe, "rb").read()))
+musl = shutil.which("musl-gcc")
+for src in sorted(glob.glob(os.path.join(root, "user", "libc", "*.c"))):
+    name = os.path.splitext(os.path.basename(src))[0]
+    if not musl:
+        print(f"embed-programs: no musl-gcc here, so {name} (C with the musl library) is left out.")
+        continue
+    for suffix, flags in (("", ["-static", "-fno-pie", "-no-pie"]), ("pie", ["-static-pie", "-fpie"])):
+        exe = os.path.join(work, name + suffix)
+        r = subprocess.run([musl, *flags, "-O2", "-march=x86-64", "-mtune=generic", "-s", "-o", exe, src],
+                           capture_output=True, text=True)
+        if r.returncode != 0 or not os.path.exists(exe):
+            sys.exit(f"embed-programs: {src} didn't build with musl-gcc {' '.join(flags)}:\n{r.stdout}{r.stderr}")
+        programs.append((name + suffix, open(exe, "rb").read()))
+programs.sort()
 shutil.rmtree(work)
 
 lines = ["// kernel/programs.rbis: made by tools/embed-programs.py from user/. Don't edit; it isn't kept in git.",

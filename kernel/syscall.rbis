@@ -278,6 +278,24 @@ fn call_dup(fd, to) {
     return target
 }
 
+// readv: one read into several buffers, which C libraries use for buffered input.
+fn call_readv(fd, iov, count) {
+    return 0 - EINVAL if count < 0 or count > 1024
+    var total = 0
+    for i in 0..<count {
+        return 0 - EFAULT unless vm_copy_in(proc.space, call_small, iov + i * 16, 16)
+        let pair = call_small as *mut u64
+        let base = pair[0]
+        let len = pair[1]
+        continue if len == 0
+        let n = call_read(fd, base, len)
+        return (total > 0 ? total : n) if n < 0         // an error, or "wait": after some were read, say how many
+        total += n
+        break if n < len
+    }
+    return total
+}
+
 // writev: several buffers in one call, which C libraries use for printf.
 fn call_writev(fd, iov, count) {
     return 0 - EINVAL if count < 0 or count > 1024
@@ -467,6 +485,26 @@ fn call_mmap(want, length, prot, flags, fd) {
     }
     if !fixed { proc.mmap_next = start + (pages + 1) * PAGE_SIZE }   // a gap after each, so overruns fault
     return start
+}
+
+// mprotect: changes what a program may do with pages it already has (write to them, run them).
+fn call_mprotect(start, length, prot) {
+    return 0 - EINVAL if (start & 4095) != 0 or length < 0
+    return 0 if length == 0
+    let pages = (length + 4095) / PAGE_SIZE
+    return 0 - ENOMEM unless pages <= USER_HEAP_MAX / PAGE_SIZE and vm_is_user(start) and vm_is_user(start + pages * PAGE_SIZE)
+    for i in 0..<pages {
+        let page = start + i * PAGE_SIZE
+        let e = vm_entry(proc.space, page, false) as *mut u64
+        continue if e == 0
+        continue if (*e & PTE_PRESENT) == 0
+        var entry = *e & ~PTE_WRITE & ~vm.nx
+        if (prot & 2) != 0 { entry = entry | PTE_WRITE }
+        if (prot & 4) == 0 { entry = entry | vm.nx }
+        *e = entry
+        invlpg(page) unless target_is_linux()
+    }
+    return 0
 }
 
 fn call_munmap(start, length) {
@@ -671,7 +709,7 @@ fn call_kill(pid, signal) {
 // A call this kernel hasn't got. The first few are named on the screen so it's plain what a program is missing.
 fn call_unknown(number) {
     proc.unknown += 1
-    if proc.unknown <= 4 {
+    if proc.unknown <= 6 {
         set_fg(ROSE_MUTED)
         print("[kernel] this program asked for system call {number}, which the RBI Kernel hasn't got yet.")
         set_fg(ROSE_TEXT)
@@ -700,15 +738,17 @@ fn syscall_dispatch(frame: *InterruptFrame) {
         6 => call_stat(a, b),                   // lstat: there are no links yet
         8 => call_lseek(a, b, c),
         9 => call_mmap(a, b, c, frame.r10, frame.r8),
-        10 => 0,                                // mprotect: accepted, not yet enforced
+        10 => call_mprotect(a, b, c),
         11 => call_munmap(a, b),
         12 => call_brk(a),
         13 => 0,                                // rt_sigaction, rt_sigprocmask: accepted; no signals yet
         14 => 0,
         16 => call_ioctl(a, b, c),
+        19 => call_readv(a, b, c),
         20 => call_writev(a, b, c),
         22 => call_pipe(a),
         24 => SYS_YIELD,                        // sched_yield
+        25 => 0 - ENOMEM,                       // mremap: not here; C libraries then allocate and copy instead
         28 => 0,                                // madvise: advice, free to ignore
         32 => call_dup(a, -1),
         33 => call_dup(a, b),                   // dup2
@@ -721,6 +761,7 @@ fn syscall_dispatch(frame: *InterruptFrame) {
         61 => call_wait(a, b, c),
         62 => call_kill(a, b),
         63 => call_uname(a),
+        72 => 0,                                // fcntl: flags are accepted and not kept (no close-on-exec yet)
         79 => call_getcwd(a, b),
         80 => call_path_call(80, a),            // chdir
         83 => call_path_call(83, a),            // mkdir
@@ -736,7 +777,10 @@ fn syscall_dispatch(frame: *InterruptFrame) {
         186 => proc.pid,                        // gettid: one thread per task
         217 => call_getdents(a, b, c),
         218 => proc.pid,                        // set_tid_address
+        200 => call_kill(proc.pid, b),          // tkill, tgkill: abort() ends the task this way
+        234 => call_kill(proc.pid, c),
         228 => call_clock_gettime(b),
+        230 => b == 0 ? call_nanosleep(c) : 0 - EINVAL,     // clock_nanosleep, for a length of time only
         231 => call_exit(a),                    // exit_group
         257 => a == -100 ? call_open(b, c) : 0 - ENOSYS,    // openat, from the current folder only
         293 => call_pipe(a),                    // pipe2 (its flags are ignored)

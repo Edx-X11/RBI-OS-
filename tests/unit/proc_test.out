@@ -5,10 +5,12 @@ text file: it isn't a program (no ELF header)
 ten bytes: the file is cut short
 32-bit: it isn't a 64-bit program
 for ARM: it's for another kind of processor
-position-independent: it isn't a fixed-address program (position-independent ones can't run yet)
+an object file: it's an ELF file but not a program
+position-independent (static PIE): no error ; it would go 256 MiB up: true
 a segment in the kernel's half: it asks for memory a program can't have
 a segment at page 1: it asks for memory a program can't have
 a segment bigger than the file: the file is cut short
+one that wants shared libraries: it needs shared libraries; only static programs can run yet
 a segment list past the end: the file is cut short
 nothing was loaded for any of those: free pages true
 first task: pid 1 starts at the program's entry: true in Ring 3: 3
@@ -35,12 +37,13 @@ files open at once: 12 then: -24
 heap starts just past the program: true grow: 10000 usable: true page after: 0
 shrink: 100 the freed page: 0 a silly request: 100
 mmap: true writable: true next one leaves a gap: 16384 read-only: 0
+mprotect to read-only: 0 0 the next page still writable: true ; back: 0 true ; of the kernel: -12
 munmap: 0 gone: 0 munmap of the kernel: -22
 mmap of 1 TiB: -22 uname: 0
   RBI on x86_64 getpid 1 set fs: 0 to a kernel address: -1
 getrandom: 16 is this a terminal: 0 is a file: -25 writev of nothing: 0
 a call that isn't here: [kernel] this program asked for system call 9999, which the RBI Kernel hasn't got yet.
--38 calls made: 75 unknown: 1
+-38 calls made: 78 unknown: 1
 ended: pages 0 tables 0 tasks alive 0
 with 40 pages left, loading fails cleanly: 0 there isn't enough memory and gives every page back: true
 can't run programs in a unit test: 0 programs can't be started here

@@ -131,7 +131,10 @@ The code behind them is the RBI Kernel's own; nothing is copied from Linux.
 | 217 | `getdents64` | the names in a folder |
 | 158 | `arch_prctl` | setting FS, where C libraries keep per-thread data |
 | 318 | `getrandom` | **not** good enough for keys or passwords yet (see below) |
-| 10, 13, 14, 28, 131, 218 | `mprotect`, signals, `madvise`, `set_tid_address` | accepted and ignored for now |
+| 10 | `mprotect` | changes whether pages may be written or run |
+| 19 | `readv` | |
+| 230 | `clock_nanosleep` | sleeping for a length of time |
+| 13, 14, 28, 72, 131, 218 | signals, `madvise`, `fcntl`, `set_tid_address` | accepted and ignored for now |
 
 Anything else answers `ENOSYS` ("not implemented"), and the first few are named on the screen, so it's plain what
 a program is missing.
