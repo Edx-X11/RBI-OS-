@@ -22,6 +22,20 @@ crash was stopped: it touched memory it hasn't got, at address 0x10. The kernel 
 When the CPU stops a program for another reason, the shell names it and shows where the program was and the bytes
 of the instruction there, for example `invalid opcode, at its instruction 0x401422 (bytes c5 dd 76 e4 ...)`.
 
+And there is a shell that is itself a program, with pipes:
+
+```text
+rbi> sh
+RBI shell, running in Ring 3. Type help, or exit to go back.
+rbi$ hello | wc
+2 25 132
+rbi$ echo saved by sh > /tmp/s.txt
+rbi$ cat < /tmp/s.txt | cat | wc
+1 3 12
+rbi$ exit
+rbi>
+```
+
 ## Running one
 
 | Type | What happens |
@@ -33,13 +47,15 @@ of the instruction there, for example `invalid opcode, at its instruction 0x4014
 | Ctrl+C | stops the running program and everything it started (from the keyboard or a serial terminal) |
 | Ctrl+D | on an empty line: tells a program reading the keyboard that the input has ended |
 
-Four programs are built into the kernel image and put in `/bin` when it starts:
+Nine programs are built into the kernel image and put in `/bin` when it starts:
 
 | Program | Written in | What it shows |
 |---|---|---|
 | `hello` | RBIScript (`user/hello.rbis`) | printing through a system call, its own stack |
 | `chello` | C (`user/chello.c`), built by gcc | a Linux program running unchanged: arguments, data, floating point, `brk`, `mmap`, files, and the kernel refusing bad pointers. `chello ask` reads a line you type; `chello spin` loops for ever so you can try Ctrl+C |
 | `crash` | RBIScript (`user/crash.rbis`) | a program breaking the rules is stopped and the kernel carries on |
+| `sh` | C (`user/sh.c`) | a shell in Ring 3: runs programs with `fork`, `execve` and `wait4`; `A \| B` pipes, `> FILE`, `>> FILE`, `< FILE`; `cd`, `pwd`, `exit`, `help` |
+| `ls`, `cat`, `wc`, `echo` | C (`user/*.c`) | the usual small tools, each about thirty lines, built on `user/rbi.h` |
 | `tasks` | C (`user/tasks.c`) | several tasks at once: `fork`, `wait`, pipes both ways, 100,000 bytes through a 4 KiB pipe, `exec` with its output read through a pipe, sleeping, a child that spins for ever being interrupted by the timer, and filling the task table |
 
 ## What "outside the kernel" means
@@ -111,7 +127,8 @@ The code behind them is the RBI Kernel's own; nothing is copied from Linux.
 | 62 | `kill` | ends a task: every signal ends it, as there are no signal handlers yet |
 | 60, 231 | `exit`, `exit_group` | |
 | 63 | `uname` | `RBI`, the kernel's version, `x86_64` |
-| 79, 80, 83, 84, 87 | `getcwd`, `chdir`, `mkdir`, `rmdir`, `unlink` | |
+| 79, 80, 83, 84, 87 | `getcwd`, `chdir`, `mkdir`, `rmdir`, `unlink` | each task is in a folder of its own. A file that is open, or a folder a task is in, can't be removed (`EBUSY`): Linux would let you, and keep the file until it's closed |
+| 217 | `getdents64` | the names in a folder |
 | 158 | `arch_prctl` | setting FS, where C libraries keep per-thread data |
 | 318 | `getrandom` | **not** good enough for keys or passwords yet (see below) |
 | 10, 13, 14, 28, 131, 218 | `mprotect`, signals, `madvise`, `set_tid_address` | accepted and ignored for now |
@@ -134,13 +151,16 @@ rbis build user/hello.rbis --target linux -o hello     # runs on Linux as it is.
 Put the source in `user/` and build the kernel: `tools/embed-programs.py` builds everything in `user/` (`.rbis`
 with rbis, `.c` with gcc as a static program with no C library) and the kernel puts them in `/bin` at boot.
 
-C programs can't use a C library yet; `user/chello.c` shows how to make system calls directly. The same file
-builds and runs on Linux, which is a handy way to check a program before booting it.
+C programs can't use a C library yet. `user/rbi.h` stands in for the little a small tool needs: the system calls,
+a start-up that calls `main(argc, argv)`, and a few string helpers; `user/cat.c` is a good one to copy. Everything
+in `user/` also builds and runs on Linux, which is a handy way to check a program before booting it.
 
 ## Limits, for now
 
-- **16 tasks at most**, sharing one CPU. There are no threads, and nothing runs in the background: the shell
-  waits for everything it started.
+- **16 tasks at most**, sharing one CPU. There are no threads, and nothing runs in the background: a shell
+  waits for everything it started (no `&` yet).
+- **`sh` is small**: no quotes, no variables, no `&&`, no wildcards, no scripts, no history. Ctrl+C ends it along
+  with whatever it was running, because programs can't catch signals yet.
 - **No signals.** `kill` and Ctrl+C simply end a task; a program can't catch them. No job control, no sessions.
 - **`fork` copies all of a task's memory** straight away (about 300 KiB for a small program). Copy-on-write
   comes later.

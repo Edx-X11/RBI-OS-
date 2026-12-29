@@ -64,6 +64,8 @@ What it does today:
   and `/bin/crash`, which breaks the rules and is stopped while the kernel carries on.
 - **Tasks**: up to 16 programs at once. The timer shares the CPU between them; `fork`, `execve`, `wait4`, pipes
   and `dup2` let programs start each other and pass data along. `/bin/tasks` tries all of it.
+- **Userland**: `sh`, a shell that is itself a program in Ring 3, with `hello | wc`, `> FILE` and `< FILE`; and
+  `ls`, `cat`, `wc` and `echo`.
 - **Shell**: `run FILE`, `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo` (with `>` and `>>`), `ls`, `cd`, `pwd`, `cat`,
   `write`, `mkdir`, `touch`, `rm`, `layout uk|us`, `clear`, `reboot`. The prompt shows the folder you are in.
 
@@ -135,7 +137,7 @@ booting it on BIOS and UEFI.
 | `kernel/task.rbis` | tasks, the scheduler, pipes and the terminal |
 | `kernel/syscall.rbis` | the system calls, with Linux's numbers |
 | `kernel/shell.rbis` | the `rbi>` prompt and its commands |
-| `user/` | the programs put in `/bin`: `hello.rbis`, `chello.c`, `crash.rbis`, `tasks.c` |
+| `user/` | the programs put in `/bin`: `hello.rbis`, `chello.c`, `crash.rbis`, `tasks.c`, `sh.c`, `ls.c`, `cat.c`, `wc.c`, `echo.c` (and `rbi.h`, which they share) |
 
 ### What's next
 

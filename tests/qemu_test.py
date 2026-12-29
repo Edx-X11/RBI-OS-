@@ -248,7 +248,7 @@ try:
 
     # Programs: outside the kernel, in Ring 3, each in its own address space, asking through system calls.
     check("Programs run in Ring 3" in boot, "boot log: Ring 3 is set up and the programs are in /bin")
-    run("ls /bin", re.compile(r"chello +\d+ bytes\s+crash +\d+ bytes\s+hello +\d+ bytes"), "/bin holds the programs")
+    run("ls /bin", re.compile(r"chello +\d+ bytes\s+crash +\d+ bytes\s+echo +\d+ bytes\s+hello +\d+ bytes"), "/bin holds the programs")
     out_hello = run("hello", "fib(20) = 6765 with its own stack, in its own address space.\nrbi> ",
                     "usermode: a program runs in Ring 3, prints through a system call, and exits back to the shell")
     check("Hello from Ring 3!" in out_hello and "KERNEL PANIC" not in log_text(), "usermode: its output is whole and the kernel is fine")
@@ -305,6 +305,7 @@ try:
     run("nosuch", "sh: nosuch: there's no program with that name.", "userland: an unknown program is named")
     run("crash", "rbi$ ", "userland: a program that crashes doesn't take the shell with it")
     run("echo a |", "a | needs a program on each side", "userland: a broken line is explained")
+    print_small(*screenshot(f"{firmware}-userland"), f"{firmware}-userland")
     run("exit 0", "\nrbi> ", "userland: exit goes back to the kernel's shell, which is still in /")
     before = run("mem", re.compile(r"Pages \(4 KiB\): +(\d+) free"), "mem")
     for _ in range(3):

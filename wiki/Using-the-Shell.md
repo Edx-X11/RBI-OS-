@@ -31,7 +31,7 @@ rbi>
 | `write FILE TEXT` | puts `TEXT` in a file, replacing what it held |
 | `mkdir PATH`, `touch FILE` | makes a folder, or an empty file |
 | `rm PATH` | removes a file or an empty folder (not `/`, and not the folder you are in) |
-| `run FILE [ARGS]` | runs a program. One in `/bin` runs by its name alone: `hello`, `chello`, `crash`, `tasks`. Ctrl+C stops it and everything it started. See [[Programs]] |
+| `run FILE [ARGS]` | runs a program. One in `/bin` runs by its name alone: `hello`, `chello`, `crash`, `tasks`, and `sh`, a second shell that runs in Ring 3 and has pipes (`hello | wc`). Ctrl+C stops it and everything it started. See [[Programs]] |
 | `layout uk`, `layout us` | switches the keyboard layout; `layout` on its own says which is on |
 | `clear` | clears the screen back to the banner |
 | `reboot` | restarts the machine through the keyboard controller |

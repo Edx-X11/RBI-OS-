@@ -18,6 +18,8 @@
 - **Tasks (0.4):** up to 16 programs at once, the timer sharing the CPU between them (round robin), `fork`,
   `execve`, `wait4`, `kill`, pipes and `dup2`, sleeping, and a terminal that hands programs whole typed lines.
   Ctrl+C from the keyboard or a serial terminal stops everything running. `[PASS] sched`
+- **Userland:** a shell that is a program (`sh`, with pipes and redirection) and `ls`, `cat`, `wc`, `echo`, all in
+  Ring 3. `[PASS] userland`
 - **Shell:** the `rbi>` shell and its eighteen commands, with `ls`, `cd`, `cat`, `mkdir`, `rm`, `echo TEXT > FILE`
   and `run`; a program in `/bin` runs by its name
 - **Tests:** unit tests on Linux, and QEMU tests on BIOS and UEFI that type into the shell
