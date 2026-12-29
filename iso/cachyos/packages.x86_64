@@ -9,3 +9,5 @@ jre-openjdk
 shelly
 flatpak
 btrfs-progs
+kdialog
+konsole
