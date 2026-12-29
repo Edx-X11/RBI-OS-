@@ -45,6 +45,8 @@ fn state(pid) {
     }
 }
 
+fn block_words() { return block as *mut u64 }
+
 fn put(virt, text: string) { return vm_copy_out(proc.space, virt, text, str_len(text) + 1, false) }
 
 fn word32(virt, i) {
@@ -215,8 +217,27 @@ fn main() {
     print("task", third, "is", state(third), "(its parent, the first task, can ask how)")
     become(first)
     print("  wait:", call(61, third, U + 128, 0), "signal", word32(U + 128, 0) & 0x7F, "(SIGSEGV)")
-    sched_stop_all()
-    print("Ctrl+C: alive", sched.live, "; the first task was stopped:", ended.how == PROC_STOPPED, "; program pages", vm.pages, "tables", vm.tables)
+    // --- ignoring the interrupt key, as a shell does ---
+    become(first)
+    block_words()[0] = 1                    // SIG_IGN
+    vm_copy_out(proc.space, U + 300, block, 32, false)
+    print("ask to ignore signal 2:", call(13, 2, U + 300, 0), "; and signal 9:", call(13, 9, U + 300, 0), "(not allowed)")
+    let quiet = call(57, 0, 0, 0)           // a child ignores what its parent did
+    print("kill -2 the child:", call(62, quiet, 2, 0), state(quiet), "; kill -15:", call(62, quiet, 15, 0), state(quiet))
+    print("  wait:", call(61, quiet, U + 128, 0), "signal", word32(U + 128, 0) & 0x7F)
+    let worker = call(57, 0, 0, 0)
+    become(worker)
+    block_words()[0] = 0                    // SIG_DFL: this one can be interrupted again
+    vm_copy_out(proc.space, U + 300, block, 32, false)
+    call(13, 2, U + 300, 0)
+    ticks = 9000
+    sched_interrupt()
+    print("Ctrl+C: the worker is", state(worker), "; its parent, which ignores it, is", state(first), "; alive:", sched.live)
+    become(first)
+    print("  the parent sees signal", call(61, worker, U + 128, 0) == worker ? word32(U + 128, 0) & 0x7F : -1)
+    ticks = 9020
+    sched_interrupt()
+    print("Ctrl+C again within a second stops everything: alive", sched.live, "; the first task was stopped:", ended.how == PROC_STOPPED, "; program pages", vm.pages, "tables", vm.tables)
     print("every page back (counting the heap's own):", pmm_free_pages() + heap.pages == start_pages + start_heap_pages, "; every heap block back:", heap.blocks == start_blocks)
     print("tasks started:", sched.started)
     return 0

@@ -309,6 +309,15 @@ try:
     run("crash", "rbi$ ", "userland: a program that crashes doesn't take the shell with it")
     run("echo a |", "a | needs a program on each side", "userland: a broken line is explained")
     print_small(*screenshot(f"{firmware}-userland"), f"{firmware}-userland")
+    start = len(log_text())
+    type_text("chello spin\n")
+    check(wait_for("Press Ctrl+C to stop me.", start, 20) is not None, "userland: a program that never ends, started from sh")
+    time.sleep(0.5)
+    press("ctrl-c")
+    check(wait_for("^C\nrbi$ ", start, 20) is not None, "userland: Ctrl+C stops the program sh is running, and sh is still there")
+    time.sleep(1.2)             # a second Ctrl+C within a second would stop sh as well
+    run("echo still in sh", "\nstill in sh\nrbi$ ", "userland: sh carries on after Ctrl+C")
+
     # Programs linked against a real C library (musl), when the image was built with musl-gcc around.
     has_avx = "Floating point: SSE and AVX" in boot
     check(("Floating point: SSE and AVX" in boot) == (firmware == "uefi"),

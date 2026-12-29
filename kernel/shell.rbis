@@ -340,7 +340,6 @@ fn run_file(node, name: string, args: string) {
         }
         print(". The kernel is fine.")
     } else if how == PROC_STOPPED {
-        print("^C")
         print("{name} was stopped by Ctrl+C.")
     } else if ended.exit_code != 0 {
         set_fg(ROSE_MUTED)

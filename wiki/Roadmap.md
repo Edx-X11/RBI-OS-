@@ -40,7 +40,8 @@ Each step boots in QEMU and proves itself with a `[PASS]` check on the serial po
 2. ~~System calls that match Linux's numbers~~ **about sixty are in**, enough for static programs linked against
    the musl C library. `[PASS] linux_hello`, `[PASS] libc`. Still to come here: a dynamic loader (shared
    libraries), `poll`/`select`, sockets, the real date and time.
-3. ~~Tasks~~ **done in 0.4.** `[PASS] sched`. Still to come here: signals a program can catch, copy-on-write
+3. ~~Tasks~~ **done in 0.4.** `[PASS] sched`. Still to come here: signals a program can catch (ignoring one
+   works), copy-on-write
    `fork`, threads, and running things in the background from the shell (`&`, `|`).
 4. **Programs from the boot disk.** Limine loads a ustar archive and the kernel unpacks it into `/`, in place of
    building programs into the kernel image as 0.3 does. A static BusyBox would give the usual Unix commands.

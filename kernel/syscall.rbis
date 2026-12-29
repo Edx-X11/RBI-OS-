@@ -697,12 +697,38 @@ fn call_wait(pid, user_status, options) {
     return SYS_BLOCK
 }
 
-// kill: ends another task (any signal ends it: there are no signal handlers yet).
+// rt_sigaction: a task can ask to ignore a signal, or to have it end the task again (the default). Running a
+// function of the program's when a signal arrives isn't here yet: asking for that leaves the default.
+fn call_sigaction(signal, user_act, user_old) {
+    return 0 - EINVAL if signal < 1 or signal > 63
+    let bit = 1 << signal
+    if user_old != 0 {
+        memset(call_small, 0, 32)
+        *(call_small as *mut u64) = (proc.sig_ignore & bit) != 0 ? 1 : 0
+        return 0 - EFAULT unless vm_copy_out(proc.space, user_old, call_small, 32, false)
+    }
+    return 0 if user_act == 0
+    return 0 - EINVAL if signal == 9 or signal == 19        // SIGKILL and SIGSTOP can't be ignored
+    return 0 - EFAULT unless vm_copy_in(proc.space, call_small, user_act, 8)
+    if *(call_small as *mut u64) == 1 {                     // SIG_IGN
+        proc.sig_ignore = proc.sig_ignore | bit
+    } else {
+        proc.sig_ignore = proc.sig_ignore & ~bit
+    }
+    return 0
+}
+
+// kill: sends a signal. Unless the task ignores it, any signal ends the task (there are no handlers yet).
 fn call_kill(pid, signal) {
-    return call_exit(128 + (signal & 0x7F)) if pid == proc.pid and signal != 0
+    return 0 - EINVAL if signal < 0 or signal > 63
+    if pid == proc.pid and signal != 0 {
+        return 0 if signal != 9 and (proc.sig_ignore & (1 << signal)) != 0
+        return call_exit(128 + signal)
+    }
     let i = task_by_pid(pid)
     return 0 - ESRCH if i < 0 or task_slot(i).state == TASK_ZOMBIE
     return 0 if signal == 0
+    return 0 if signal != 9 and (task_slot(i).sig_ignore & (1 << signal)) != 0
     task_store()
     task_end(i, PROC_STOPPED, 128 + (signal & 0x7F))
     return 0
@@ -743,8 +769,8 @@ fn syscall_dispatch(frame: *InterruptFrame) {
         10 => call_mprotect(a, b, c),
         11 => call_munmap(a, b),
         12 => call_brk(a),
-        13 => 0,                                // rt_sigaction, rt_sigprocmask: accepted; no signals yet
-        14 => 0,
+        13 => call_sigaction(a, b, c),
+        14 => 0,                                // rt_sigprocmask: accepted; signals can't be held back yet
         16 => call_ioctl(a, b, c),
         19 => call_readv(a, b, c),
         20 => call_writev(a, b, c),

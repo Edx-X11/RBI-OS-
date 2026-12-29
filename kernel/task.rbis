@@ -43,7 +43,8 @@ struct Proc {
     mmap_next: u64,
     calls: u64,         // system calls it made
     unknown: u64,       // ...that this kernel hasn't got yet
-    cwd: u64            // the folder it is in
+    cwd: u64,           // the folder it is in
+    sig_ignore: u64     // signals it has asked to ignore, one bit each (bit 2: the interrupt key)
 }
 
 struct OpenFile {
@@ -68,7 +69,8 @@ struct Sched {
     live: u64,          // tasks that are ready or blocked
     root_pid: u64,      // the task the shell started and is waiting for
     switches: u64,      // times a task was put on the CPU, since boot
-    started: u64        // tasks started since boot
+    started: u64,       // tasks started since boot
+    last_break: u64     // the tick Ctrl+C was last pressed
 }
 
 // How the shell's task ended, for the shell to say.
@@ -89,12 +91,12 @@ struct Tty {
 
 // `proc` is the task that is running: its slot's contents, copied in when it goes on the CPU and back when it
 // comes off, so the system calls can just say proc.heap_end.
-var proc = Proc { pid: 0, parent: 0, state: 0, wake_at: 0, fs_base: 0, space: 0, how: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0, heap_start: 0, heap_end: 0, mmap_next: 0, calls: 0, unknown: 0, cwd: 0 }
-var sched = Sched { current: 16, last: 0, next_pid: 1, live: 0, root_pid: 0, switches: 0, started: 0 }
+var proc = Proc { pid: 0, parent: 0, state: 0, wake_at: 0, fs_base: 0, space: 0, how: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0, heap_start: 0, heap_end: 0, mmap_next: 0, calls: 0, unknown: 0, cwd: 0, sig_ignore: 0 }
+var sched = Sched { current: 16, last: 0, next_pid: 1, live: 0, root_pid: 0, switches: 0, started: 0, last_break: 0 }
 var ended = Ended { how: 0, exit_code: 0, fault: 0, fault_at: 0, fault_rip: 0 }
 var tty = Tty { edit_len: 0, ready_len: 0, ready_pos: 0, eof: 0 }
 
-let task_table = reserve(136 * 16)              // Proc.size * MAX_TASKS
+let task_table = reserve(144 * 16)              // Proc.size * MAX_TASKS
 let task_frames = reserve(176 * 16)             // FRAME_SIZE * MAX_TASKS
 let task_files = reserve(32 * 16 * 16)          // OpenFile.size * MAX_FILES * MAX_TASKS
 var shell_cwd = 0                               // the shell's folder while tasks run (0: no tasks running)
@@ -415,7 +417,27 @@ fn task_end(i, how, code) {
     return 0
 }
 
-// Ctrl+C: every running task stops.
+// Ctrl+C: the interrupt key. Every task stops except those that asked to ignore it (a shell does, so that
+// Ctrl+C ends the program it is running and not the shell). Pressed twice within a second, it stops them too.
+fn sched_interrupt() {
+    let again = sched.last_break != 0 and ticks - sched.last_break < TICKS_PER_SECOND
+    sched.last_break = ticks
+    if again {
+        sched_stop_all()
+        return 0
+    }
+    task_store()
+    tty.edit_len = 0
+    print("^C")
+    for i in 0..<MAX_TASKS {
+        let t = task_slot(i)
+        continue if t.state != TASK_READY and t.state != TASK_BLOCKED
+        task_end(i, PROC_STOPPED, 130) if (t.sig_ignore & 4) == 0
+    }
+    return 0
+}
+
+// Every running task stops, whatever it asked.
 fn sched_stop_all() {
     task_store()
     for i in 0..<MAX_TASKS {
@@ -479,8 +501,7 @@ fn tty_poll() {
     }
     if kbd_break {
         kbd_break = false
-        ended.how = PROC_STOPPED
-        sched_stop_all()
+        sched_interrupt()
     }
     return 0
 }

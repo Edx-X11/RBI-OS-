@@ -87,6 +87,8 @@ static void run_stage(struct stage *s) {
         sys(SYS_dup2, fd, 1, 0, 0);
         sys(SYS_close, fd, 0, 0, 0);
     }
+    u64 as_usual[4] = { 0, 0, 0, 0 };
+    sys(13, 2, (i64)as_usual, 0, 8);       /* Ctrl+C ends the program again, though the shell ignores it */
     const char *name = s->argv[0];
     int has_slash = 0;
     for (const char *c = name; *c; c++) if (*c == '/') has_slash = 1;
@@ -132,6 +134,8 @@ static int number(const char *s) { int v = 0; while (*s >= '0' && *s <= '9') v =
 
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
+    u64 ignore[4] = { 1, 0, 0, 0 };
+    sys(13, 2, (i64)ignore, 0, 8);         /* Ctrl+C is for the programs the shell runs, not the shell itself */
     put(1, "RBI shell, running in Ring 3. Type help, or exit to go back.\n");
     for (;;) {
         put(1, "rbi$ ");
@@ -156,7 +160,8 @@ int main(int argc, char **argv) {
             put(1, "Run a program by its name: ls, cat, wc, echo, hello, chello, tasks (they live in /bin).\n"
                    "  A | B        A's output becomes B's input\n"
                    "  A > FILE     A's output goes to FILE (>> adds to the end);  A < FILE reads from it\n"
-                   "  cd FOLDER, pwd, exit\n");
+                   "  cd FOLDER, pwd, exit\n"
+                   "Ctrl+C stops the program that is running; Ctrl+D on an empty line leaves the shell.\n");
             continue;
         }
         run_pipeline(n);

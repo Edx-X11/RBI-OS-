@@ -56,7 +56,7 @@ I was started as "clib" with 1 argument.
 | `run /bin/hello` | runs a program by its path |
 | `chello one two` | words after the name are the program's arguments |
 | `ls /bin` | the programs on board |
-| Ctrl+C | stops the running program and everything it started (from the keyboard or a serial terminal) |
+| Ctrl+C | stops what is running (from the keyboard or a serial terminal). In `sh` it stops the program `sh` is running and leaves you at `rbi$`. Pressed twice within a second, it stops everything, `sh` included |
 | Ctrl+D | on an empty line: tells a program reading the keyboard that the input has ended |
 
 These programs are built into the kernel image and put in `/bin` when it starts:
@@ -137,7 +137,7 @@ The code behind them is the RBI Kernel's own; nothing is copied from Linux.
 | 57, 58 | `fork`, `vfork` | a copy of the task (the memory is copied at once, not shared until written) |
 | 59 | `execve` | the task becomes another program; its arguments are passed on, its environment isn't yet |
 | 61 | `wait4` | how a child ended, waiting for it unless told not to |
-| 62 | `kill` | ends a task: every signal ends it, as there are no signal handlers yet |
+| 62 | `kill` | sends a signal: it ends the task unless the task ignores that signal |
 | 60, 231 | `exit`, `exit_group` | |
 | 63 | `uname` | `RBI`, the kernel's version, `x86_64` |
 | 79, 80, 83, 84, 87 | `getcwd`, `chdir`, `mkdir`, `rmdir`, `unlink` | each task is in a folder of its own. A file that is open, or a folder a task is in, can't be removed (`EBUSY`): Linux would let you, and keep the file until it's closed |
@@ -147,7 +147,8 @@ The code behind them is the RBI Kernel's own; nothing is copied from Linux.
 | 10 | `mprotect` | changes whether pages may be written or run |
 | 19 | `readv` | |
 | 230 | `clock_nanosleep` | sleeping for a length of time |
-| 13, 14, 28, 72, 131, 218 | signals, `madvise`, `fcntl`, `set_tid_address` | accepted and ignored for now |
+| 13 | `rt_sigaction` | a task can ignore a signal (`SIG_IGN`) or take the default again; functions that run when a signal arrives aren't here yet |
+| 14, 28, 72, 131, 218 | `rt_sigprocmask`, `madvise`, `fcntl`, `set_tid_address` | accepted and ignored for now |
 
 Anything else answers `ENOSYS` ("not implemented"), and the first few are named on the screen, so it's plain what
 a program is missing.
@@ -186,14 +187,15 @@ makes programs that need such a CPU. On an older one the kernel stops them with 
 
 - **16 tasks at most**, sharing one CPU. There are no threads, and nothing runs in the background: a shell
   waits for everything it started (no `&` yet).
-- **`sh` is small**: no quotes, no variables, no `&&`, no wildcards, no scripts, no history. Ctrl+C ends it along
-  with whatever it was running, because programs can't catch signals yet.
-- **No signals.** `kill` and Ctrl+C simply end a task; a program can't catch them. No job control, no sessions.
+- **`sh` is small**: no quotes, no variables, no `&&`, no wildcards, no scripts, no history.
+- **Signals end a task or are ignored**, nothing in between: a program can't run a function of its own when one
+  arrives. No job control, no sessions.
 - **`fork` copies all of a task's memory** straight away (about 300 KiB for a small program). Copy-on-write
   comes later.
 - **No environment variables** are passed to programs yet, and there is no `/dev`, `/proc`, `poll` or `select`.
 - **Static programs only.** No shared libraries (no dynamic loader yet). Programs linked against **musl** run;
-  glibc's static programs haven't been tried and are too big for a file here (see the 1 MiB limit below).
+  glibc's static programs haven't been tried and are close to the 1 MiB a file can hold, which is also the
+  largest program.
 - **Programs come from the kernel image.** There is no disk driver yet, and files (including what programs
   write) live in memory until the machine restarts.
 - **Random numbers are weak.** `getrandom` mixes the CPU's cycle counter into a small generator. It's fine for
@@ -201,21 +203,4 @@ makes programs that need such a CPU. On an older one the kernel stops them with 
 - **AVX only where the CPU has it.** Each task has its own floating point and vector registers, saved and put
   back as tasks take turns (SSE always; AVX too on a CPU that has it). AVX-512 isn't switched on. A program
   built for a newer CPU than the one it runs on is stopped with "invalid opcode".
-- **16 tasks at most**, sharing one CPU. There are no threads, and nothing runs in the background: a shell
-  waits for everything it started (no `&` yet).
-- **`sh` is small**: no quotes, no variables, no `&&`, no wildcards, no scripts, no history. Ctrl+C ends it along
-  with whatever it was running, because programs can't catch signals yet.
-- **No signals.** `kill` and Ctrl+C simply end a task; a program can't catch them. No job control, no sessions.
-- **`fork` copies all of a task's memory** straight away (about 300 KiB for a small program). Copy-on-write
-  comes later.
-- **No environment variables** are passed to programs yet, and there is no `/dev`, `/proc`, `poll` or `select`.
-- **Static programs only.** No shared libraries (no dynamic loader yet). Programs linked against **musl** run;
-  glibc's static programs haven't been tried and are too big for a file here (see the 1 MiB limit below).
-- **Programs come from the kernel image.** There is no disk driver yet, and files (including what programs
-  write) live in memory until the machine restarts.
-- **Random numbers are weak.** `getrandom` mixes the CPU's cycle counter into a small generator. It's fine for
-  hash seeds; don't make keys with it.
-- **SSE2, not AVX.** The kernel switches on the floating point and SSE every x86-64 CPU has. AVX isn't on yet, so
-  a program built for a newer CPU level (`-march=x86-64-v3`, `-march=native`) is stopped with "invalid opcode"
-  at its first AVX instruction. Build C programs with `-march=x86-64`, as `tools/embed-programs.py` does.
-- A file can hold 1 MiB, so that's the largest program.
+- **No sockets, no network, no real date and time** (the clock counts from when the kernel started).

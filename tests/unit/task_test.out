@@ -34,6 +34,12 @@ Ctrl+D on an empty line: 0 (end of input) ; write to the keyboard: -9
 [task 4 was stopped: page fault at 0x0]
 task 4 is ended (its parent, the first task, can ask how)
   wait: 4 signal 11 (SIGSEGV)
-Ctrl+C: alive 0 ; the first task was stopped: true ; program pages 0 tables 0
+ask to ignore signal 2: 0 ; and signal 9: -22 (not allowed)
+kill -2 the child: 0 ready ; kill -15: 0 ended
+  wait: 19 signal 15
+^C
+Ctrl+C: the worker is ended ; its parent, which ignores it, is ready ; alive: 1
+  the parent sees signal 2
+Ctrl+C again within a second stops everything: alive 0 ; the first task was stopped: true ; program pages 0 tables 0
 every page back (counting the heap's own): true ; every heap block back: true
-tasks started: 18
+tasks started: 20
