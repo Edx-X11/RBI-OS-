@@ -427,6 +427,7 @@ fn cmd_cpuinfo() {
         while start[0] == 32 { start = start + 1 }
         print("Model:   {start}")
     }
+    print("Vectors: {fpu_avx ? "SSE and AVX are on for programs" : "SSE is on for programs (this CPU has no AVX)"}")
     return 0
 }
 

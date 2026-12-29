@@ -24,6 +24,9 @@ cmd = ["qemu-system-x86_64", "-M", "q35", "-m", "256M", "-cdrom", iso, "-boot", 
        "-display", "none", "-no-reboot",
        "-monitor", f"unix:{monitor},server,nowait"]
 if firmware == "uefi":
+    # The UEFI run uses the fullest CPU QEMU can emulate (with AVX), the BIOS run QEMU's plain default (SSE only),
+    # so both ways the kernel keeps floating point registers are booted: xsave and fxsave.
+    cmd += ["-cpu", "max"]
     for fw in ("/usr/share/ovmf/OVMF.fd", "/usr/share/OVMF/OVMF.fd", "/usr/share/qemu/OVMF.fd"):
         if os.path.exists(fw):
             cmd += ["-bios", fw]
@@ -307,9 +310,21 @@ try:
     run("echo a |", "a | needs a program on each side", "userland: a broken line is explained")
     print_small(*screenshot(f"{firmware}-userland"), f"{firmware}-userland")
     # Programs linked against a real C library (musl), when the image was built with musl-gcc around.
+    has_avx = "Floating point: SSE and AVX" in boot
+    check(("Floating point: SSE and AVX" in boot) == (firmware == "uefi"),
+          "boot log: AVX is on exactly where the virtual CPU has it (the UEFI run), SSE alone on the other")
     if "clib\n" in out_ls:
         for prog, kind in (("clib", "fixed addresses"), ("clibpie", "a static position-independent program")):
-            out_libc = run(prog + " one", re.compile(r"\d+ of \d+ checks passed\.\nrbi\$ "), f"libc: {prog} ({kind}) runs to the end", timeout=90)
+            start = len(log_text())
+            type_text(prog + " one\n")
+            log = wait_for(re.compile(r"(\d+ of \d+ checks passed\.|was stopped: invalid opcode.*\])\nrbi\$ "), start, 90)
+            out_libc = (log or log_text())[start:]
+            vex = re.search(r"invalid opcode at \S+, bytes (c4|c5) ", out_libc)
+            if vex and not has_avx:
+                # The C library this image was built with uses AVX instructions, and this virtual CPU has none.
+                print(f"[SKIP] libc: {prog} needs AVX (the musl it was linked with uses it); this CPU has only SSE. The kernel stopped it cleanly.", flush=True)
+                continue
+            check("checks passed." in out_libc, f"libc: {prog} ({kind}) runs to the end")
             m = re.search(r"(\d+) of (\d+) checks passed", out_libc)
             check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 12 and "WRONG" not in out_libc,
                   f"libc: {prog}: all its checks passed ({m.group(0) if m else 'no count'}): printf, malloc, stdio files, qsort, readdir, fork, pipes, usleep, execlp")

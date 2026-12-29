@@ -86,6 +86,75 @@ fn user_leave(saved, value) {
     asm!("pop r15; pop r14; pop r13; pop r12; pop rbp; pop rbx; ret")
 }
 
+// --- floating point and vector registers -------------------------------------------------------------------------
+//
+// Programs use the SSE registers all the time (C compilers copy memory and do arithmetic with them), and the
+// kernel never does. So their contents belong to whichever task is running, and are saved when a task comes off
+// the CPU and put back when it goes on again. On a CPU with AVX the wider registers are switched on and saved
+// too (xsave); otherwise the plain SSE state is (fxsave).
+
+const FPU_AREA = 1024               // room for the x87, SSE and AVX state (832 bytes), on a 64-byte boundary
+const FPU_CLEAN = 16                // the slot after the tasks': the state every new program starts with
+var fpu_avx = false
+let fpu_raw = reserve(1024 * 17 + 64)
+let fpu_regs = reserve(16)
+
+fn fpu_area(slot) { return ((((fpu_raw as u64) + 63) & ~63) + slot * FPU_AREA) as *mut u8 }
+
+@naked
+fn fx_save(area) {
+    asm!(".byte 0x48, 0x0f, 0xae, 0x07")                                  // fxsave64 [rdi]
+    asm!("ret")
+}
+
+@naked
+fn fx_load(area) {
+    asm!(".byte 0x48, 0x0f, 0xae, 0x0f")                                  // fxrstor64 [rdi]
+    asm!("ret")
+}
+
+@naked
+fn x_save(area) {
+    asm!("mov rax, 7; xor rdx, rdx; .byte 0x48, 0x0f, 0xae, 0x27; ret")   // xsave64 [rdi], for x87 + SSE + AVX
+}
+
+@naked
+fn x_load(area) {
+    asm!("mov rax, 7; xor rdx, rdx; .byte 0x48, 0x0f, 0xae, 0x2f; ret")   // xrstor64 [rdi]
+}
+
+// Saves the running program's floating point and vector registers.
+fn fpu_save(area) {
+    return 0 if target_is_linux()
+    if fpu_avx { x_save(area) } else { fx_save(area) }
+    return 0
+}
+
+fn fpu_load(area) {
+    return 0 if target_is_linux()
+    if fpu_avx { x_load(area) } else { fx_load(area) }
+    return 0
+}
+
+// Switches floating point on: SSE always (every x86-64 CPU has it), AVX when the CPU has it and its state fits.
+fn fpu_init() {
+    // CR0: clear EM, set MP. CR4: OSFXSR and OSXMMEXCPT. Then fninit.
+    asm!("mov rax, cr0; mov rcx, 4; not rcx; and rax, rcx; or rax, 2; mov cr0, rax")
+    asm!("mov rax, cr4; or rax, 0x600; mov cr4, rax; .byte 0xdb, 0xe3")
+    let r = fpu_regs as *mut u32
+    cpuid(1, r)
+    let has_xsave = ((r[2] >> 26) & 1) == 1
+    let has_avx = ((r[2] >> 28) & 1) == 1
+    if has_xsave and has_avx {
+        // CR4.OSXSAVE, then XCR0 = x87 | SSE | AVX (xsetbv with ecx = 0, edx:eax = 7).
+        asm!("mov rax, cr4; or rax, 0x40000; mov cr4, rax")
+        asm!("xor rcx, rcx; xor rdx, rdx; mov rax, 7; .byte 0x0f, 0x01, 0xd1")
+        fpu_avx = true
+    }
+    fpu_save(fpu_area(FPU_CLEAN))
+    return 0
+}
+
 // The CPU's cycle counter, to stir the random numbers.
 fn cycles() {
     asm!("rdtsc; shl rdx, 32; or rax, rdx; leave; ret")
@@ -103,8 +172,7 @@ fn random_next() {
     return x
 }
 
-// Sets the CPU up for programs: the `syscall` instruction, the kernel's GS, and SSE (which every x86-64 program
-// may use, but which a kernel has to switch on).
+// Sets the CPU up for programs: the `syscall` instruction, the kernel's GS, and floating point.
 fn user_init() {
     let p = percpu as *mut u64
     p[0] = (syscall_stack as u64) + SYSCALL_STACK_SIZE
@@ -116,9 +184,7 @@ fn user_init() {
     wrmsr(MSR_FMASK, 0x44700)                                       // on entry clear IF, DF, TF, NT and AC
     wrmsr(MSR_GS_BASE, 0)
     wrmsr(MSR_KERNEL_GS_BASE, percpu as u64)
-    // CR0: clear EM, set MP. CR4: OSFXSR and OSXMMEXCPT. Then fninit.
-    asm!("mov rax, cr0; mov rcx, 4; not rcx; and rax, rcx; or rax, 2; mov cr0, rax")
-    asm!("mov rax, cr4; or rax, 0x600; mov cr4, rax; .byte 0xdb, 0xe3")
+    fpu_init()
     user_ready = true
     return 0
 }

@@ -618,6 +618,7 @@ fn call_fork(frame: *InterruptFrame) {
     let f = task_frame(i)
     memcpy(f as *mut u8, frame as *mut u8, FRAME_SIZE)
     f.rax = 0
+    fpu_save(fpu_area(i))                       // the child starts with the parent's floating point registers
     for fd in 0..<MAX_FILES {
         let file = task_file(i, fd)
         memcpy(file as *mut u8, task_file(sched.current, fd) as *mut u8, OpenFile.size)
@@ -662,6 +663,7 @@ fn call_exec(frame: *InterruptFrame, user_path, user_argv) {
         write_cr3(proc.space)
         wrmsr(MSR_FS_BASE, 0)
     }
+    fpu_load(fpu_area(FPU_CLEAN))               // a new program starts with clean floating point registers
     vm_space_free(old)
     memset(frame as *mut u8, 0, FRAME_SIZE)
     frame.rip = loaded.entry

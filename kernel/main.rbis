@@ -35,6 +35,7 @@ fn kmain() {
     user_init()
     let installed = programs_install()
     log(" ok ", ROSE_GREEN, "Programs run in Ring 3, each in its own address space; {installed} are in /bin.")
+    log(" ok ", ROSE_GREEN, fpu_avx ? "Floating point: SSE and AVX, kept per task." : "Floating point: SSE, kept per task (this CPU has no AVX).")
     print("")
     print("Welcome to the RBI Kernel {VERSION}. Type help to see what you can do.")
     prompt()

@@ -353,6 +353,7 @@ fn task_spawn(image: *u8, size, parent) {
     f.rflags = 0x202                    // interrupts on
     f.rsp = loaded.sp
     f.ss = SEL_USER_DATA
+    memcpy(fpu_area(i), fpu_area(FPU_CLEAN), FPU_AREA)
     for fd in 0..<MAX_FILES {
         let file = task_file(i, fd)
         file.kind = fd < 3 ? FILE_TERMINAL : FILE_NONE
@@ -393,7 +394,18 @@ fn task_end(i, how, code) {
         ended.fault_rip = t.fault_rip
     } else if how == PROC_FAULTED {
         set_fg(ROSE_MUTED)
-        print("[task {t.pid} was stopped: {exception_name(t.fault)}]")
+        puts("[task {t.pid} was stopped: {exception_name(t.fault)} at ")
+        put_hex(t.fault == 14 ? t.fault_at : t.fault_rip)
+        if t.fault != 14 {
+            puts(", bytes")
+            for b in 0..<8 {
+                let byte = (fault_code as *mut u8)[b]
+                putc(32)
+                putc("0123456789abcdef"[byte >> 4])
+                putc("0123456789abcdef"[byte & 15])
+            }
+        }
+        print("]")
         set_fg(ROSE_TEXT)
     }
     t.state = t.parent != 0 and task_by_pid(t.parent) >= 0 ? TASK_ZOMBIE : TASK_FREE
@@ -426,6 +438,7 @@ fn sched_leave() {
 fn task_park(frame: *InterruptFrame, state) {
     return 0 if sched.current >= MAX_TASKS
     memcpy(task_frame(sched.current) as *mut u8, frame as *mut u8, FRAME_SIZE)
+    fpu_save(fpu_area(sched.current))
     proc.state = state
     task_store()
     sched_leave()
@@ -438,10 +451,8 @@ fn proc_fault(frame: *InterruptFrame) {
     proc.fault_rip = frame.rip
     proc.fault_at = 0
     if frame.vector == 14 and !target_is_linux() { proc.fault_at = read_cr2() }
-    if proc.pid == sched.root_pid {
-        memset(fault_code, 0, 16)
-        vm_copy_in(proc.space, fault_code, frame.rip, 8)
-    }
+    memset(fault_code, 0, 16)
+    vm_copy_in(proc.space, fault_code, frame.rip, 8)
     task_store()
     task_end(sched.current, PROC_FAULTED, frame.vector == 14 ? 139 : 132)     // as a shell shows SIGSEGV and SIGILL
     sched_leave()
@@ -494,6 +505,7 @@ fn sched_run() {
         sched.switches += 1
         wrmsr(MSR_FS_BASE, proc.fs_base)
         write_cr3(proc.space)
+        fpu_load(fpu_area(i))
         user_resume(task_frame(i), addr(user_saved_rsp))
         write_cr3(vm.kernel_tables)
         sched.current = MAX_TASKS
