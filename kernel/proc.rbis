@@ -60,6 +60,7 @@ let open_files = reserve(24 * 16)       // OpenFile.size * MAX_FILES; descriptor
 let stack_image = reserve(4096)         // the top page of a new program's stack, built here and copied in
 let stack_argv = reserve(128)
 let line_in = reserve(256)
+let fault_code = reserve(16)            // the bytes of the instruction a program was stopped at
 
 // --- stepping in and out of Ring 3 -----------------------------------------------------------------------------
 
@@ -295,6 +296,8 @@ fn proc_fault(frame: *InterruptFrame) {
     proc.fault = frame.vector
     proc.fault_rip = frame.rip
     proc.fault_at = frame.vector == 14 ? read_cr2() : 0
+    memset(fault_code, 0, 16)
+    vm_copy_in(proc.space, fault_code, frame.rip, 8)
     user_leave(user_saved_rsp, PROC_FAULTED)
     return 0
 }

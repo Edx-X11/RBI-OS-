@@ -327,6 +327,16 @@ fn run_file(node, name: string, args: string) {
         set_fg(ROSE_TEXT)
         puts(proc.fault == 14 ? "it touched memory it hasn't got, at address " : "{exception_name(proc.fault)}, at its instruction ")
         put_hex(proc.fault == 14 ? proc.fault_at : proc.fault_rip)
+        if proc.fault != 14 {
+            puts(" (bytes")
+            for i in 0..<8 {
+                let b = (fault_code as *mut u8)[i]
+                putc(32)
+                putc("0123456789abcdef"[b >> 4])
+                putc("0123456789abcdef"[b & 15])
+            }
+            puts(")")
+        }
         print(". The kernel is fine.")
     } else if how == PROC_STOPPED {
         print("^C")
