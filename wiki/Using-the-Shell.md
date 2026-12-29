@@ -22,6 +22,7 @@ rbi>
 | `mem` | physical memory: how much is free, how much in all, and the page counts |
 | `uptime` | time since the kernel started, and the timer ticks behind it |
 | `date` | the date and time, from the PC's clock (taken as UTC) |
+| `desktop` | the desktop: windows, a Start menu, a terminal and a file browser. See [[The Desktop|Desktop]] |
 | `cpuinfo` | the processor's maker and model, from `cpuid` |
 | `echo TEXT` | prints `TEXT` back, £ and ¬ included |
 | `echo TEXT > FILE`, `echo TEXT >> FILE` | writes `TEXT` to a file (making it if needed), or adds it to the end |

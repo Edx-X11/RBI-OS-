@@ -4,6 +4,7 @@
 - [[Getting Started]]
 - [[Using the Shell]]
 - [[Programs]]
+- [[The Desktop|Desktop]]
 
 **The RBI Kernel**
 - [[How It Works]]
