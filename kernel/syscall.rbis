@@ -78,6 +78,7 @@ fn call_get_path(user_path) {
 
 // Reading the terminal gives whole typed lines (task.rbis collects them). With none ready, the task waits.
 fn call_read_terminal(buf, count) {
+    return 0 if count == 0
     var n = tty.ready_len - tty.ready_pos
     if n == 0 {
         return SYS_BLOCK if tty.eof == 0
@@ -261,15 +262,16 @@ fn call_pipe(user_fds) {
 }
 
 // dup and dup2: a second descriptor for the same open file (how a shell points a program's output at a pipe).
-fn call_dup(fd, to) {
+// dup takes the lowest free number (`any`); dup2 takes the one it is given.
+fn call_dup(fd, to, any) {
     let at = file_slot(fd)
     return 0 - EBADF if at == 0
     var target = to
-    if target < 0 {
+    if any {
         target = call_free_fd(0)
         return 0 - EMFILE if target < 0
     }
-    return 0 - EBADF if target >= MAX_FILES
+    return 0 - EBADF if target < 0 or target >= MAX_FILES
     return target if target == fd
     let dst = task_file(sched.current, target)
     file_release(dst) if dst.kind != FILE_NONE
@@ -802,8 +804,8 @@ fn syscall_dispatch(frame: *InterruptFrame) {
         24 => SYS_YIELD,                        // sched_yield
         25 => 0 - ENOMEM,                       // mremap: not here; C libraries then allocate and copy instead
         28 => 0,                                // madvise: advice, free to ignore
-        32 => call_dup(a, -1),
-        33 => call_dup(a, b),                   // dup2
+        32 => call_dup(a, 0, true),
+        33 => call_dup(a, b, false),            // dup2
         35 => call_nanosleep(a),
         39 => proc.pid,                         // getpid
         57 => call_fork(frame),

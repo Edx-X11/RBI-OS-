@@ -476,7 +476,16 @@ fn proc_fault(frame: *InterruptFrame) {
     memset(fault_code, 0, 16)
     vm_copy_in(proc.space, fault_code, frame.rip, 8)
     task_store()
-    task_end(sched.current, PROC_FAULTED, frame.vector == 14 ? 139 : 132)     // as a shell shows SIGSEGV and SIGILL
+    // What a parent is told, as 128 + the signal Linux would send for this exception.
+    let code = match frame.vector {
+        0 => 136,           // divide error: SIGFPE (8)
+        3 => 133,           // breakpoint: SIGTRAP (5)
+        6 => 132,           // invalid opcode: SIGILL (4)
+        16 => 136,          // x87 and SSE arithmetic errors: SIGFPE
+        19 => 136,
+        _ => 139            // page faults, general protection and the rest: SIGSEGV (11)
+    }
+    task_end(sched.current, PROC_FAULTED, code)
     sched_leave()
     return 0
 }

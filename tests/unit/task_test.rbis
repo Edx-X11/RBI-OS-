@@ -129,7 +129,7 @@ fn main() {
     task_slot(task_by_pid(first)).state = TASK_READY
     become(first)
     print("read 100:", call(0, 3, U + 64, 100), "first bytes", word32(U + 64, 0) & 0xFF, (word32(U + 64, 0) >> 8) & 0xFF, "; now there's room for 100 of the 904:", call(1, 4, U + 4096, 904))
-    print("read 96 more:", call(0, 3, U + 64, 96), "; dup2 the write end onto 9:", call(33, 4, 9, 0), "close 4:", call(3, 4, 0, 0), "write through 9:", call(1, 9, U + 32, 4), "; dup of a closed one:", call(32, 4, 0, 0))
+    print("read 96 more:", call(0, 3, U + 64, 96), "; dup2 the write end onto 9:", call(33, 4, 9, 0), "close 4:", call(3, 4, 0, 0), "write through 9:", call(1, 9, U + 32, 4), "; dup of a closed one:", call(32, 4, 0, 0), "; dup2 onto -1:", call(33, 3, -1, 0), "onto 99:", call(33, 3, 99, 0))
     call(3, 9, 0, 0)
     print("writer gone, 4004 bytes still inside: read them all:", call(0, 3, U + 4096, 8192), "then end of input:", call(0, 3, U + 64, 4))
     call(3, 3, 0, 0)

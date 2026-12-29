@@ -299,12 +299,22 @@ try:
     check("KERNEL PANIC" not in log_text(), "sched: the kernel is fine")
     run("echo after tasks", "\nafter tasks\n", "the shell carries on after tasks")
 
+    # A program that tries to break the kernel: all the memory, files, descriptors; faults of every kind; nonsense calls.
+    out_s = run("stress", re.compile(r"\d+ of \d+ checks passed\.\n"), "stress: runs to the end", timeout=240)
+    m = re.search(r"(\d+) of (\d+) checks passed", out_s)
+    check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 14 and "WRONG" not in out_s,
+          f"stress: the kernel held ({m.group(0) if m else 'no count'}): memory, a file and descriptors used up; six kinds of fault; every system call number with nonsense")
+    check("KERNEL PANIC" not in log_text(), "stress: no kernel panic")
+    took = re.search(r"took (\d+) MiB", out_s)
+    check(took is not None and 150 <= int(took.group(1)) <= 256, f"stress: it really took nearly all the memory ({took.group(1) if took else '?'} MiB of 256)")
+    run("hello", "in its own address space.\nrbi> ", "stress: programs still run afterwards")
+
     # A shell and tools that are programs themselves: sh, ls, cat, wc, echo, all in Ring 3.
     run("sh", "rbi$ ", "userland: sh starts, a shell running in Ring 3")
     run("echo one two | wc", "\n1 2 8\nrbi$ ", "userland: echo one two | wc, two programs joined by a pipe")
     run("hello | wc", re.compile(r"\n2 \d+ \d+\nrbi\$ "), "userland: hello | wc counts hello's two lines")
     out_ls = run("ls /bin", re.compile(r"cat\n(.|\n)*sh\n(.|\n)*wc\nrbi\$ "), "userland: ls lists /bin")
-    check(all("\n" + name + "\n" in out_ls for name in ("cat", "chello", "crash", "echo", "env", "hello", "ls", "sh", "tasks", "wc")),
+    check(all("\n" + name + "\n" in out_ls for name in ("cat", "chello", "crash", "echo", "env", "hello", "ls", "sh", "stress", "tasks", "wc")),
           "userland: every program is in /bin")
     run("echo saved by sh > /tmp/s.txt", "rbi$ ", "userland: > sends output to a file")
     run("cat /tmp/s.txt", "\nsaved by sh\nrbi$ ", "userland: cat shows it")

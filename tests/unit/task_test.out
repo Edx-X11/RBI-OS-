@@ -15,7 +15,7 @@ close the read end: 0 then write: -32 (EPIPE) ; close: 0 -9
 pipes are freed with their last end: heap blocks back to true
 write 5000 bytes to a 4096-byte pipe: 4096 fit; writing the rest: the task is waiting
 read 100: 100 first bytes 0 1 ; now there's room for 100 of the 904: 100
-read 96 more: 96 ; dup2 the write end onto 9: 9 close 4: 0 write through 9: 4 ; dup of a closed one: -9
+read 96 more: 96 ; dup2 the write end onto 9: 9 close 4: 0 write through 9: 4 ; dup of a closed one: -9 ; dup2 onto -1: -9 onto 99: -9
 writer gone, 4004 bytes still inside: read them all: 4004 then end of input: 0
 exec: same pid true new memory: true starts at the new program: true registers cleared: true
   argc 2 and an argument with a space in it arrives whole: two words
