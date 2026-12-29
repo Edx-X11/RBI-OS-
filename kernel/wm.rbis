@@ -765,7 +765,8 @@ fn desktop_run() {
     wm.on = 1
     text_hook = term_putc
     set_fg(ROSE_TEXT)
-    if !has_mouse { print("No mouse answered, so the windows stay where they are. The keyboard works as usual.") }
+    kbd_zap = false
+    if !has_mouse { print("No mouse answered, so nothing can be clicked. The keyboard works as usual; Ctrl+Alt+Backspace leaves the desktop.") }
     desktop_start_shell()
     desktop_note("started {gfx.width}x{gfx.height}, terminal {term.cols}x{term.rows} at {win(WIN_TERM).x},{win(WIN_TERM).y}, mouse {has_mouse ? 1 : 0}")
     wm.cursor_x = mouse.x
@@ -775,6 +776,11 @@ fn desktop_run() {
         if mouse_poll() {
             mouse.changed = 0
             wm_mouse(mouse.x, mouse.y, mouse.buttons)
+        }
+        if kbd_zap {                    // Ctrl+Alt+Backspace: a way out that needs no mouse
+            kbd_zap = false
+            wm.quit = 1
+            desktop_note("Ctrl+Alt+Backspace")
         }
         break if wm.quit != 0
         if sched.live == 0 {

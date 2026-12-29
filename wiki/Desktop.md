@@ -25,11 +25,13 @@ For a program's window the `x` asks the program to leave; clicked a second time,
 the program whose window is in front, and to the terminal otherwise. `paint` and `clock` can be typed in the
 terminal as well as picked from the Start menu.
 Ctrl+C stops the program running in the terminal, as on the text screen; if the shell itself ends, a new one starts.
+**Ctrl+Alt+Backspace** leaves the desktop from the keyboard, mouse or no mouse.
 
 ## What you need
 
 - **A PS/2 mouse.** QEMU, VirtualBox and VMware provide one, and so do most PCs for a USB mouse while "legacy USB
-  support" is on in the firmware. Without one the desktop still starts, and says so, but nothing can be clicked.
+  support" is on in the firmware. The kernel looks for it when it starts and says in its boot messages whether
+  one answered. Without one the desktop still starts, and says so, but nothing can be clicked.
 - **Memory for one picture of the screen** (about 4 MiB at 1280 by 800).
 
 ## How it works
