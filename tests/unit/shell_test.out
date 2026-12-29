@@ -4,6 +4,7 @@ Commands:
   about        what the RBI Kernel is
   mem          physical memory and the kernel heap
   uptime       time since boot
+  date         the date and time (UTC, from the PC's clock)
   cpuinfo      the processor's maker and model
   echo TEXT    print TEXT back; echo TEXT > FILE writes it to a file, >> adds it to the end
   ls [PATH]    what a folder holds
@@ -104,6 +105,7 @@ Commands:
   about        what the RBI Kernel is
   mem          physical memory and the kernel heap
   uptime       time since boot
+  date         the date and time (UTC, from the PC's clock)
   cpuinfo      the processor's maker and model
   echo TEXT    print TEXT back; echo TEXT > FILE writes it to a file, >> adds it to the end
   ls [PATH]    what a folder holds

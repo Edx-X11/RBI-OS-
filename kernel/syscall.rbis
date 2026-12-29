@@ -542,12 +542,25 @@ fn call_arch_prctl(code, value) {
     return 0 - EINVAL
 }
 
-fn call_clock_gettime(user_time) {
+// clock_gettime: clock 0 is the date and time (seconds since 1970, UTC); the others count from boot.
+fn call_clock_gettime(which, user_time) {
     let t = call_small as *mut u64
-    t[0] = ticks / TICKS_PER_SECOND                                     // seconds since boot
+    t[0] = ticks / TICKS_PER_SECOND
+    if which == 0 { t[0] = unix_now() }
     t[1] = (ticks % TICKS_PER_SECOND) * (1000000000 / TICKS_PER_SECOND)
     return 0 - EFAULT unless vm_copy_out(proc.space, user_time, call_small, 16, false)
     return 0
+}
+
+// time and gettimeofday: the same clock, in older shapes.
+fn call_time(user_time, micros) {
+    let t = call_small as *mut u64
+    t[0] = unix_now()
+    t[1] = (ticks % TICKS_PER_SECOND) * (1000000 / TICKS_PER_SECOND)
+    if user_time != 0 {
+        return 0 - EFAULT unless vm_copy_out(proc.space, user_time, call_small, micros ? 16 : 8, false)
+    }
+    return micros ? 0 : t[0]
 }
 
 fn call_nanosleep(user_time) {
@@ -630,7 +643,7 @@ fn call_fork(frame: *InterruptFrame) {
 }
 
 // execve: this task becomes another program. Its pid and open files stay; its memory is replaced.
-fn call_exec(frame: *InterruptFrame, user_path, user_argv) {
+fn call_exec(frame: *InterruptFrame, user_path, user_argv, user_envp) {
     let bad = call_get_path(user_path)
     return bad if bad < 0
     let node = fs_resolve(call_path)
@@ -648,6 +661,17 @@ fn call_exec(frame: *InterruptFrame, user_path, user_argv) {
             let len = vm_copy_string(proc.space, call_buf, at, 1024)
             return 0 - EFAULT if len < 0
             return 0 - 7 unless args_add(call_buf, len)         // E2BIG: too many arguments, or too long
+        }
+    }
+    env_clear()
+    if user_envp != 0 {
+        for i in 0..<(USER_ENV_MAX + 1) {
+            return 0 - EFAULT unless vm_copy_in(proc.space, call_small, user_envp + i * 8, 8)
+            let at = *(call_small as *mut u64)
+            break if at == 0
+            let len = vm_copy_string(proc.space, call_buf, at, 512)
+            return 0 - EFAULT if len < 0
+            return 0 - 7 unless env_add(call_buf, len)          // E2BIG
         }
     }
     if !proc_image(n.data as *u8, n.size) {
@@ -784,7 +808,7 @@ fn syscall_dispatch(frame: *InterruptFrame) {
         39 => proc.pid,                         // getpid
         57 => call_fork(frame),
         58 => call_fork(frame),                 // vfork: a plain fork is a correct, slower one
-        59 => call_exec(frame, a, b),
+        59 => call_exec(frame, a, b, c),
         60 => call_exit(a),
         61 => call_wait(a, b, c),
         62 => call_kill(a, b),
@@ -807,7 +831,9 @@ fn syscall_dispatch(frame: *InterruptFrame) {
         218 => proc.pid,                        // set_tid_address
         200 => call_kill(proc.pid, b),          // tkill, tgkill: abort() ends the task this way
         234 => call_kill(proc.pid, c),
-        228 => call_clock_gettime(b),
+        96 => call_time(a, true),               // gettimeofday
+        201 => call_time(a, false),             // time
+        228 => call_clock_gettime(a, b),
         230 => b == 0 ? call_nanosleep(c) : 0 - EINVAL,     // clock_nanosleep, for a length of time only
         231 => call_exit(a),                    // exit_group
         257 => a == -100 ? call_open(b, c) : 0 - ENOSYS,    // openat, from the current folder only

@@ -15,7 +15,8 @@ a segment list past the end: the file is cut short
 nothing was loaded for any of those: free pages true
 first task: pid 1 starts at the program's entry: true in Ring 3: 3
 loaded: true stack pointer a multiple of 16: true inside the stack: true
-argc 4 then true true true true then the end: 0 0
+argc 4 then true true true true then the end: 0
+environment: PATH=/bin HOME=/home, then the end: 0 ; then facts from the kernel, starting with number 4
 argv: /bin/hello one two three
 its first instructions are in place: true its code is read-only: true
 stack: writable true bottom page too true below it nothing 0
@@ -41,9 +42,10 @@ mprotect to read-only: 0 0 the next page still writable: true ; back: 0 true ; o
 munmap: 0 gone: 0 munmap of the kernel: -22
 mmap of 1 TiB: -22 uname: 0
   RBI on x86_64 getpid 1 set fs: 0 to a kernel address: -1
+clock 0 is the date: 0 true ; clock 1 counts from boot: 0 true ; time(): true
 getrandom: 16 is this a terminal: 0 is a file: -25 writev of nothing: 0
 a call that isn't here: [kernel] this program asked for system call 9999, which the RBI Kernel hasn't got yet.
--38 calls made: 78 unknown: 1
+-38 calls made: 81 unknown: 1
 ended: pages 0 tables 0 tasks alive 0
 with 40 pages left, loading fails cleanly: 0 there isn't enough memory and gives every page back: true
 can't run programs in a unit test: 0 programs can't be started here

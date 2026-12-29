@@ -93,13 +93,13 @@ static void run_stage(struct stage *s) {
     int has_slash = 0;
     for (const char *c = name; *c; c++) if (*c == '/') has_slash = 1;
     if (has_slash || len(name) > 50) {
-        sys(SYS_execve, (i64)name, (i64)s->argv, 0, 0);
+        sys(SYS_execve, (i64)name, (i64)s->argv, (i64)environ, 0);
     } else {
         char *d = path;
         for (const char *c = "/bin/"; *c; c++) *d++ = *c;
         for (const char *c = name; *c; c++) *d++ = *c;
         *d = 0;
-        sys(SYS_execve, (i64)path, (i64)s->argv, 0, 0);
+        sys(SYS_execve, (i64)path, (i64)s->argv, (i64)environ, 0);
     }
     put(2, "sh: "); put(2, name); put(2, ": there's no program with that name. Try help.\n");
     sys(SYS_exit, 127, 0, 0, 0);
@@ -157,7 +157,7 @@ int main(int argc, char **argv) {
             continue;
         }
         if (n == 1 && same(s->argv[0], "help")) {
-            put(1, "Run a program by its name: ls, cat, wc, echo, hello, chello, tasks (they live in /bin).\n"
+            put(1, "Run a program by its name: ls, cat, wc, echo, env, hello, chello, tasks (they live in /bin).\n"
                    "  A | B        A's output becomes B's input\n"
                    "  A > FILE     A's output goes to FILE (>> adds to the end);  A < FILE reads from it\n"
                    "  cd FOLDER, pwd, exit\n"

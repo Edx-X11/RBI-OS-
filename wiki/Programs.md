@@ -68,7 +68,7 @@ These programs are built into the kernel image and put in `/bin` when it starts:
 | `chello` | C (`user/chello.c`), built by gcc | a Linux program running unchanged: arguments, data, floating point, `brk`, `mmap`, files, and the kernel refusing bad pointers. `chello ask` reads a line you type; `chello spin` loops for ever so you can try Ctrl+C |
 | `crash` | RBIScript (`user/crash.rbis`) | a program breaking the rules is stopped and the kernel carries on |
 | `sh` | C (`user/sh.c`) | a shell in Ring 3: runs programs with `fork`, `execve` and `wait4`; `A \| B` pipes, `> FILE`, `>> FILE`, `< FILE`; `cd`, `pwd`, `exit`, `help` |
-| `ls`, `cat`, `wc`, `echo` | C (`user/*.c`) | the usual small tools, each about thirty lines, built on `user/rbi.h` |
+| `ls`, `cat`, `wc`, `echo`, `env` | C (`user/*.c`) | the usual small tools, each about thirty lines, built on `user/rbi.h` |
 | `clib`, `clibpie` | C with the **musl** C library (`user/libc/clib.c`) | an ordinary C program: `printf` with floating point, `malloc` of 500 blocks and of 3 MiB, `qsort`, files through `fopen`/`fgets`, `opendir`, `fork` with a pipe and `waitpid`, `usleep`, `execlp`. `clib` is linked at fixed addresses, `clibpie` as a static position-independent program. Only in images built where `musl-gcc` is installed (the releases are) |
 | `tasks` | C (`user/tasks.c`) | several tasks at once: `fork`, `wait`, pipes both ways, 100,000 bytes through a 4 KiB pipe, `exec` with its output read through a pipe, sleeping, a child that spins for ever being interrupted by the timer, three tasks doing floating point at once, and filling the task table |
 
@@ -133,10 +133,10 @@ The code behind them is the RBI Kernel's own; nothing is copied from Linux.
 | 16 | `ioctl` | "is this a terminal?" and its size |
 | 22, 293, 32, 33 | `pipe`, `pipe2`, `dup`, `dup2` | pipes between tasks |
 | 24 | `sched_yield` | gives up the rest of a turn |
-| 35, 228 | `nanosleep`, `clock_gettime` | the task sleeps; time since boot, in 10 ms steps |
+| 35, 228, 201, 96 | `nanosleep`, `clock_gettime`, `time`, `gettimeofday` | the task sleeps; the real date and time (from the PC's clock, taken as UTC) and time since boot, in 10 ms steps |
 | 39, 110, 186, 102... | `getpid`, `getppid`, `gettid`, `getuid`... | the task's number, its parent's; user 0 (one user so far) |
 | 57, 58 | `fork`, `vfork` | a copy of the task (the memory is copied at once, not shared until written) |
-| 59 | `execve` | the task becomes another program; its arguments are passed on, its environment isn't yet |
+| 59 | `execve` | the task becomes another program, with its arguments and environment (up to 15 of each) |
 | 61 | `wait4` | how a child ended, waiting for it unless told not to |
 | 62 | `kill` | sends a signal: it ends the task unless the task ignores that signal |
 | 60, 231 | `exit`, `exit_group` | |
@@ -175,7 +175,7 @@ In C there are two ways:
   MIT-licensed C library; `apt install musl-tools` or `pacman -S musl`), once at fixed addresses and once as a
   static position-independent program. Use the library as usual. What works is what the system calls above
   cover: `stdio`, `malloc`, strings, `qsort`, files and folders, `fork`/`exec`/`wait`, pipes, sleeping. What
-  doesn't yet: signals, threads, sockets, `select`/`poll`, environment variables, the current date.
+  doesn't yet: signals, threads, sockets, `select`/`poll`, time zones.
 - **Without one**: put it in `user/`. `user/rbi.h` stands in for the little a small tool needs: the system
   calls, a start-up that calls `main(argc, argv)`, and a few string helpers; `user/cat.c` is a good one to copy.
 
@@ -193,7 +193,8 @@ makes programs that need such a CPU. On an older one the kernel stops them with 
   arrives. No job control, no sessions.
 - **`fork` copies all of a task's memory** straight away (about 300 KiB for a small program). Copy-on-write
   comes later.
-- **No environment variables** are passed to programs yet, and there is no `/dev`, `/proc`, `poll` or `select`.
+- **There is no `/dev`, `/proc`, `poll` or `select`.** Programs started from the kernel's shell get `PATH=/bin`
+  and `HOME=/home`; `sh` passes its environment on but can't change it yet (no `export`).
 - **Static programs only.** No shared libraries (no dynamic loader yet). Programs linked against **musl** run;
   glibc's static programs haven't been tried and are close to the 1 MiB a file can hold, which is also the
   largest program.
@@ -204,4 +205,5 @@ makes programs that need such a CPU. On an older one the kernel stops them with 
 - **AVX only where the CPU has it.** Each task has its own floating point and vector registers, saved and put
   back as tasks take turns (SSE always; AVX too on a CPU that has it). AVX-512 isn't switched on. A program
   built for a newer CPU than the one it runs on is stopped with "invalid opcode".
-- **No sockets, no network, no real date and time** (the clock counts from when the kernel started).
+- **No sockets and no network.** The date comes from the PC's clock, read as UTC: on a PC that keeps local time
+  there (as Windows does) it will be off by your time zone. There are no time zones yet.

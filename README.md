@@ -129,6 +129,7 @@ booting it on BIOS and UEFI.
 | `kernel/font8x8.rbis` | the 8x8 font, ASCII plus £ and ¬ |
 | `kernel/interrupts.rbis` | the `@interrupt` handler and kernel panics |
 | `kernel/pic.rbis`, `kernel/pit.rbis` | the interrupt controllers and the 100 Hz timer |
+| `kernel/rtc.rbis` | the real date and time, from the PC's clock |
 | `kernel/keyboard.rbis`, `kernel/keymap.rbis` | the PS/2 keyboard and UK/US layouts |
 | `kernel/pmm.rbis` | the physical memory manager |
 | `kernel/heap.rbis` | the kernel heap: `kmalloc`, `kfree`, `krealloc` |

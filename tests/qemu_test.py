@@ -249,9 +249,17 @@ try:
     run("cd", "rbi> ", "cd alone goes back to /")
     out_files = run("mem", re.compile(r"Files: +\d+ folders and files"), "mem counts the files")
 
+    # The real date and time, read from the (virtual) PC's clock, which QEMU sets to the host's UTC time.
+    import calendar
+    check("Clock: 20" in boot, "boot log: the PC's clock was read")
+    out_d = run("date", re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC"), "date shows the date and time")
+    m = re.search(r"(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d) UTC", out_d)
+    off = abs(calendar.timegm(tuple(int(x) for x in m.groups())) - time.time()) if m else None
+    check(off is not None and off < 120, f"date is the real time (within {off:.0f} s of this machine's clock)" if off is not None else "date is the real time")
+
     # Programs: outside the kernel, in Ring 3, each in its own address space, asking through system calls.
     check("Programs run in Ring 3" in boot, "boot log: Ring 3 is set up and the programs are in /bin")
-    run("ls /bin", re.compile(r"chello +\d+ bytes\s+(clib\w* +\d+ bytes\s+)*crash +\d+ bytes\s+echo +\d+ bytes\s+hello +\d+ bytes"), "/bin holds the programs")
+    run("ls /bin", re.compile(r"chello +\d+ bytes\s+(clib\w* +\d+ bytes\s+)*crash +\d+ bytes\s+echo +\d+ bytes\s+env +\d+ bytes\s+hello +\d+ bytes"), "/bin holds the programs")
     out_hello = run("hello", "fib(20) = 6765 with its own stack, in its own address space.\nrbi> ",
                     "usermode: a program runs in Ring 3, prints through a system call, and exits back to the shell")
     check("Hello from Ring 3!" in out_hello and "KERNEL PANIC" not in log_text(), "usermode: its output is whole and the kernel is fine")
@@ -296,12 +304,14 @@ try:
     run("echo one two | wc", "\n1 2 8\nrbi$ ", "userland: echo one two | wc, two programs joined by a pipe")
     run("hello | wc", re.compile(r"\n2 \d+ \d+\nrbi\$ "), "userland: hello | wc counts hello's two lines")
     out_ls = run("ls /bin", re.compile(r"cat\n(.|\n)*sh\n(.|\n)*wc\nrbi\$ "), "userland: ls lists /bin")
-    check(all("\n" + name + "\n" in out_ls for name in ("cat", "chello", "crash", "echo", "hello", "ls", "sh", "tasks", "wc")),
+    check(all("\n" + name + "\n" in out_ls for name in ("cat", "chello", "crash", "echo", "env", "hello", "ls", "sh", "tasks", "wc")),
           "userland: every program is in /bin")
     run("echo saved by sh > /tmp/s.txt", "rbi$ ", "userland: > sends output to a file")
     run("cat /tmp/s.txt", "\nsaved by sh\nrbi$ ", "userland: cat shows it")
     run("echo more >> /tmp/s.txt", "rbi$ ", "userland: >> adds to the end")
     run("cat < /tmp/s.txt | cat | wc", "\n2 4 17\nrbi$ ", "userland: < reads from a file, through two pipes")
+    out_env = run("env", "rbi$ ", "userland: env runs")
+    check("\nPATH=/bin\n" in out_env and "\nHOME=/home\n" in out_env, "userland: programs get an environment (PATH and HOME), passed on by sh")
     run("cd /tmp", "rbi$ ", "userland: cd")
     run("pwd", "\n/tmp\nrbi$ ", "userland: pwd")
     run("ls", re.compile(r"from-c\.txt\ns\.txt\nrbi\$ "), "userland: ls of the folder the shell is in")

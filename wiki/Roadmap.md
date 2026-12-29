@@ -22,6 +22,8 @@
   (static PIE): `printf`, `malloc`, `stdio` files, `opendir`, `fork`, pipes. `[PASS] libc`
 - **Floating point per task (0.5):** SSE state is saved and restored as tasks take turns, and AVX too where the CPU has
   it. One QEMU run boots with AVX and one without, so both ways are tested.
+- **The real date and time, and an environment:** the PC's clock is read at boot (`date`, `time()`,
+  `clock_gettime`); programs get `PATH` and `HOME`, and `execve` passes the environment on.
 - **Userland (0.5):** a shell that is a program (`sh`, with pipes and redirection) and `ls`, `cat`, `wc`, `echo`, all in
   Ring 3. Ctrl+C stops the program the shell is running, not the shell. `[PASS] userland`
 - **Shell:** the `rbi>` shell and its eighteen commands, with `ls`, `cd`, `cat`, `mkdir`, `rm`, `echo TEXT > FILE`
@@ -39,7 +41,7 @@ Each step boots in QEMU and proves itself with a `[PASS]` check on the serial po
 1. ~~Programs outside the kernel~~ **done in 0.3.** `[PASS] usermode`
 2. ~~System calls that match Linux's numbers~~ **about sixty are in**, enough for static programs linked against
    the musl C library. `[PASS] linux_hello`, `[PASS] libc`. Still to come here: a dynamic loader (shared
-   libraries), `poll`/`select`, sockets, the real date and time.
+   libraries), `poll`/`select`, sockets.
 3. ~~Tasks~~ **done in 0.4.** `[PASS] sched`. Still to come here: signals a program can catch (ignoring one
    works), copy-on-write
    `fork`, threads, and running things in the background from the shell (`&`, `|`).

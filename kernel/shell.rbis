@@ -79,6 +79,7 @@ fn shell_run(line: string) {
         "about" => cmd_about(),
         "mem" => cmd_mem(),
         "uptime" => cmd_uptime(),
+        "date" => cmd_date(),
         "cpuinfo" => cmd_cpuinfo(),
         "echo" => cmd_echo(rest),
         "ls" => cmd_ls(rest),
@@ -110,6 +111,7 @@ fn cmd_help() {
     print("  about        what the RBI Kernel is")
     print("  mem          physical memory and the kernel heap")
     print("  uptime       time since boot")
+    print("  date         the date and time (UTC, from the PC's clock)")
     print("  cpuinfo      the processor's maker and model")
     print("  echo TEXT    print TEXT back; echo TEXT > FILE writes it to a file, >> adds it to the end")
     print("  ls [PATH]    what a folder holds")
@@ -396,6 +398,33 @@ fn cmd_mem() {
     print("Pages (4 KiB):   {pmm_free_pages()} free, {pmm.used_pages} in use, {pmm.total_pages} in all")
     print("Kernel heap:     {heap.blocks} blocks, {heap.in_use} bytes in use, {heap.pages} pages")
     print("Files:           {fs.nodes} folders and files, {fs.bytes} bytes (kept in memory)")
+    return 0
+}
+
+let two_digits = reserve(4)
+
+// A number below 100 as two digits: 7 is "07".
+fn two(n) -> *mut u8 {
+    let t = two_digits as *mut u8
+    t[0] = 48 + (n / 10) % 10
+    t[1] = 48 + n % 10
+    t[2] = 0
+    return t
+}
+
+fn cmd_date() {
+    date_from_unix(unix_now())
+    puts("{date.year}-")
+    puts(two(date.month))
+    puts("-")
+    puts(two(date.day))
+    puts(" ")
+    puts(two(date.hour))
+    puts(":")
+    puts(two(date.minute))
+    puts(":")
+    puts(two(date.second))
+    print(clock.valid == 1 ? " UTC" : " UTC (the PC's clock couldn't be read: counting from 1970)")
     return 0
 }
 

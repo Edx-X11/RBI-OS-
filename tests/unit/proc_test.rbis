@@ -44,6 +44,7 @@ fn main() {
     pmm_free_range(4096, 1023 * 4096)
     pmm.hhdm = arena
     fs_init()
+    clock.boot_unix = 1798569000        // 2026-12-29 18:30:00 UTC
     print("every program on board went into /bin:", programs_install() == PROGRAM_NAMES.len, "and /bin/hello is a file:", fs_resolve("/bin/hello") != 0)
 
     let start = pmm_free_pages()
@@ -95,7 +96,11 @@ fn main() {
     let sp = task_frame(sched.current).rsp
     print("first task: pid", pid, "starts at the program's entry:", task_frame(sched.current).rip == elf.entry, "in Ring 3:", task_frame(sched.current).cs & 3)
     print("loaded:", sp != 0, "stack pointer a multiple of 16:", sp % 16 == 0, "inside the stack:", sp < USER_STACK_TOP and sp > USER_STACK_TOP - 4096)
-    print("argc", word(sp), "then", word(sp + 8) != 0, word(sp + 16) != 0, word(sp + 24) != 0, word(sp + 32) != 0, "then the end:", word(sp + 40), word(sp + 48))
+    print("argc", word(sp), "then", word(sp + 8) != 0, word(sp + 16) != 0, word(sp + 24) != 0, word(sp + 32) != 0, "then the end:", word(sp + 40))
+    vm_copy_string(proc.space, buf, word(sp + 48), 64)
+    puts("environment: {buf as *mut u8}")
+    vm_copy_string(proc.space, buf, word(sp + 56), 64)
+    print(" {buf as *mut u8}, then the end:", word(sp + 64), "; then facts from the kernel, starting with number", word(sp + 72))
     vm_copy_string(proc.space, buf, word(sp + 8), 64)
     puts("argv: {buf as *mut u8}")
     vm_copy_string(proc.space, buf, word(sp + 16), 64)
@@ -182,6 +187,7 @@ fn main() {
     vm_copy_in(proc.space, buf, U, 4)
     vm_copy_in(proc.space, copy, U + 260, 8)
     print("  {buf as *mut u8} on {copy as *mut u8}", "getpid", call(39, 0, 0, 0), "set fs:", call(158, 0x1002, U, 0), "to a kernel address:", call(158, 0x1002, 0 - 4096, 0))
+    print("clock 0 is the date:", call(228, 0, U + 1024, 0), word(U + 1024) == unix_now(), "; clock 1 counts from boot:", call(228, 1, U + 1024, 0), word(U + 1024) == ticks / TICKS_PER_SECOND, "; time():", call(201, 0, 0, 0) == unix_now())
     print("getrandom:", call(318, U, 16, 0), "is this a terminal:", call(16, 1, 0x5401, U), "is a file:", call(16, 7, 0x5401, U), "writev of nothing:", call(20, 1, U, 0))
     print("a call that isn't here:", call(9999, 0, 0, 0), "calls made:", proc.calls, "unknown:", proc.unknown)
 

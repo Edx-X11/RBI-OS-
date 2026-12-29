@@ -25,8 +25,11 @@ enum {
 enum { O_RDONLY = 0, O_WRONLY = 1, O_CREAT = 0x40, O_TRUNC = 0x200, O_APPEND = 0x400, O_DIRECTORY = 0x10000 };
 
 int main(int argc, char **argv);
+char **environ;                 /* NAME=value strings, ended by a null pointer */
 
-__asm__(".globl _start\n_start:\n  mov (%rsp), %rdi\n  lea 8(%rsp), %rsi\n  and $-16, %rsp\n  call main\n  mov %eax, %edi\n  mov $60, %eax\n  syscall\n");
+/* The kernel leaves argc, argv..., 0, environment..., 0 on the stack. */
+__asm__(".globl _start\n_start:\n  mov (%rsp), %rdi\n  lea 8(%rsp), %rsi\n  lea 16(%rsp,%rdi,8), %rax\n  mov %rax, environ(%rip)\n"
+        "  and $-16, %rsp\n  call main\n  mov %eax, %edi\n  mov $60, %eax\n  syscall\n");
 
 static inline u64 len(const char *s) { u64 n = 0; while (s[n]) n++; return n; }
 static inline int same(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }

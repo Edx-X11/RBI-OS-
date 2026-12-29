@@ -13,6 +13,7 @@ const USER_STACK_PAGES = 64                 // 256 KiB
 const USER_MMAP_BASE = 0x00007F0000000000   // where mmap hands out memory, upwards from here
 const USER_HEAP_MAX = 0x4000000             // brk may grow the heap to 64 MiB
 const USER_ARGS_MAX = 15
+const USER_ENV_MAX = 15
 const SYSCALL_STACK_SIZE = 32768
 const MAX_FILES = 16
 
@@ -35,10 +36,13 @@ var random_state = 0x2545F4914F6CDD1D
 let percpu = reserve(16)                // [0] the stack for system calls, [8] the program's stack while it's saved
 let syscall_stack = reserve(32768)
 let stack_image = reserve(4096)         // the top page of a new program's stack, built here and copied in
-let stack_argv = reserve(128)
+let stack_argv = reserve(256)
 let arg_block = reserve(2048)           // a new program's arguments, one after another, each ended by a 0
 var arg_count = 0
 var arg_bytes = 0
+let env_block = reserve(1024)           // and its environment: NAME=value strings, the same way
+var env_count = 0
+var env_bytes = 0
 let fault_code = reserve(16)            // the bytes of the instruction a program was stopped at
 
 // --- stepping in and out of Ring 3 -----------------------------------------------------------------------------
@@ -217,9 +221,35 @@ fn args_add(text: *u8, len) {
     return true
 }
 
+fn env_clear() {
+    env_count = 0
+    env_bytes = 0
+    return 0
+}
+
+// Adds one NAME=value; false when there are too many or they are too long.
+fn env_add(text: *u8, len) {
+    return false if env_count >= USER_ENV_MAX or env_bytes + len + 1 > 1024
+    let block = env_block as *mut u8
+    memcpy(block + env_bytes, text, len)
+    block[env_bytes + len] = 0
+    env_bytes += len + 1
+    env_count += 1
+    return true
+}
+
+// The environment a program started from the kernel's shell gets.
+fn env_default() {
+    env_clear()
+    env_add("PATH=/bin", 9)
+    env_add("HOME=/home", 10)
+    return 0
+}
+
 // The arguments for a command typed at the shell: the program's name, then the rest split at spaces.
 fn args_from_line(name: string, rest: string) {
     args_clear()
+    env_default()
     args_add(name, str_len(name))
     var i = 0
     while rest[i] != 0 {
@@ -234,8 +264,8 @@ fn args_from_line(name: string, rest: string) {
 }
 
 // Builds what a program finds on its stack when it starts, as the System V ABI lays it out: how many arguments,
-// pointers to them, an empty environment, and a few facts from the kernel (the auxiliary vector). The arguments
-// come from arg_block. Returns the stack pointer, or 0 when memory is full.
+// pointers to them, the environment the same way, and a few facts from the kernel (the auxiliary vector). The
+// arguments come from arg_block and the environment from env_block. Returns the stack pointer, or 0 when memory is full.
 fn proc_build_stack(space) {
     for i in 0..<USER_STACK_PAGES {
         return 0 unless vm_give_page(space, USER_STACK_TOP - (i + 1) * PAGE_SIZE, PTE_WRITE | vm.nx)
@@ -259,9 +289,17 @@ fn proc_build_stack(space) {
         at += 1
     }
     let argc = arg_count
+    off -= env_bytes
+    memcpy(image + off, env_block, env_bytes)
+    at = 0
+    for i in 0..<env_count {
+        argv[argc + i] = base + off + at
+        while image[off + at] != 0 { at += 1 }
+        at += 1
+    }
     off = off & ~15
     let has_phdr = elf.phdr != 0
-    let words = 1 + argc + 1 + 1 + 2 * (has_phdr ? 12 : 11)
+    let words = 1 + argc + 1 + env_count + 1 + 2 * (has_phdr ? 12 : 11)
     if words % 2 == 1 { off -= 8 }              // the stack pointer must be a multiple of 16 at the start
     off -= words * 8
     let w = (image + off) as *mut u64
@@ -272,7 +310,12 @@ fn proc_build_stack(space) {
         w[n] = argv[i]
         n += 1
     }
-    n += 2                                      // the end of the arguments, and an empty environment
+    n += 1                                      // the end of the arguments
+    for i in 0..<env_count {
+        w[n] = argv[argc + i]
+        n += 1
+    }
+    n += 1                                      // the end of the environment
     if has_phdr {
         w[n] = 3                                // AT_PHDR: where the program's segment list is
         w[n + 1] = elf.phdr

@@ -111,6 +111,12 @@ int main(int argc, char **argv) {
     long ms = (b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000;
     check("usleep(50 ms) sleeps about that long", ms >= 40 && ms < 1000);
 
+    time_t now = time(0);
+    struct tm *utc = gmtime(&now);
+    strftime(text, sizeof text, "%Y-%m-%d %H:%M", utc);
+    printf("        the date here is %s UTC\n", text);
+    check("time() gives a date after 2024, and getenv finds PATH", now > 1704067200 && getenv("PATH") != 0);
+
     /* become another program, found by name */
     fflush(stdout);
     child = fork();
