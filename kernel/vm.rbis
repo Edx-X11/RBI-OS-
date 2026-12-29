@@ -32,11 +32,28 @@ fn vm_index(virt, level) { return (virt >> (12 + 9 * level)) & 511 }
 
 fn vm_is_user(virt) { return virt >= USER_BOTTOM and virt < USER_TOP }
 
+// Zeroes one 4 KiB page, eight bytes at a time (rep stosq): pages are zeroed and copied by the hundred when
+// programs start, fork and ask for memory, so this is worth doing with the CPU's own string instructions.
+@naked
+fn page_zero(page) {
+    asm!("mov rcx, 512; xor rax, rax; cld")
+    asm!(".byte 0xf3, 0x48, 0xab")              // rep stosq: store rax at [rdi], rcx times
+    asm!("ret")
+}
+
+// Copies one 4 KiB page (rep movsq).
+@naked
+fn page_copy(to, from) {
+    asm!("mov rcx, 512; cld")
+    asm!(".byte 0xf3, 0x48, 0xa5")              // rep movsq: copy [rsi] to [rdi], rcx times
+    asm!("ret")
+}
+
 // A zeroed page for a table or for a program: its physical address, or 0 when memory is full.
 fn vm_zero_page() {
     let phys = pmm_alloc_page()
     return 0 if phys == 0
-    memset(vm_page(phys), 0, PAGE_SIZE)
+    page_zero(vm_page(phys))
     return phys
 }
 
@@ -202,7 +219,7 @@ fn vm_clone_level(from_phys, level) {
         if level == 0 {
             copy = pmm_alloc_page()
             if copy != 0 {
-                memcpy(vm_page(copy), vm_page(e), PAGE_SIZE)
+                page_copy(vm_page(copy), vm_page(e))
                 vm.pages += 1
             }
         } else {

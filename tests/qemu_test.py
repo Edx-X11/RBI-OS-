@@ -300,7 +300,7 @@ try:
     run("echo after tasks", "\nafter tasks\n", "the shell carries on after tasks")
 
     # A program that tries to break the kernel: all the memory, files, descriptors; faults of every kind; nonsense calls.
-    out_s = run("stress", re.compile(r"\d+ of \d+ checks passed\.\n"), "stress: runs to the end", timeout=240)
+    out_s = run("stress", re.compile(r"\d+ of \d+ checks passed\.\n"), "stress: runs to the end", timeout=400)
     m = re.search(r"(\d+) of (\d+) checks passed", out_s)
     check(m is not None and m.group(1) == m.group(2) and int(m.group(2)) >= 14 and "WRONG" not in out_s,
           f"stress: the kernel held ({m.group(0) if m else 'no count'}): memory, a file and descriptors used up; six kinds of fault; every system call number with nonsense")

@@ -24,6 +24,8 @@
   it. One QEMU run boots with AVX and one without, so both ways are tested.
 - **The real date and time, and an environment:** the PC's clock is read at boot (`date`, `time()`,
   `clock_gettime`); programs get `PATH` and `HOME`, and `execve` passes the environment on.
+- **Hardening:** `stress` tries to break the kernel from a program and can't; a program's fault is reported to
+  its parent as the signal Linux would send (SIGSEGV, SIGILL, SIGFPE).
 - **Userland (0.5):** a shell that is a program (`sh`, with pipes and redirection) and `ls`, `cat`, `wc`, `echo`, all in
   Ring 3. Ctrl+C stops the program the shell is running, not the shell. `[PASS] userland`
 - **Shell:** the `rbi>` shell and its eighteen commands, with `ls`, `cd`, `cat`, `mkdir`, `rm`, `echo TEXT > FILE`

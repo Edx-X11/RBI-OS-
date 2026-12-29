@@ -33,6 +33,8 @@ answers from the serial port. It checks:
 - the boot messages, and that the timer really ticks (about 100 ticks in a second and a half)
 - programs: `hello`, `chello`, `crash`, `tasks`, the Ring 3 shell `sh` with pipes and redirection, and `clib`
   (a C program linked against musl), each checking itself and printing how many checks passed
+- `stress`, a program that tries to break the kernel (all the memory, a full file, no descriptors left, six
+  kinds of fault, 4,000 nonsense system calls), after which ordinary programs must still run
 - both kinds of CPU: the UEFI run uses the fullest CPU QEMU emulates (with AVX), the BIOS run QEMU's plain
   default (SSE only), so both ways of keeping a task's floating point registers are booted. Where the musl the
   image was built with needs a newer CPU than the plain one, `clib` is reported as `[SKIP]` on that run
