@@ -1,7 +1,7 @@
 # Programs
 
-Since 0.3 the RBI Kernel runs **programs**: code that lives outside the kernel, in its own memory, and has to ask
-the kernel for everything.
+The RBI Kernel runs **programs**: code that lives outside the kernel, in its own memory, and has to ask the kernel
+for everything (since 0.3). Several run at once, start each other and talk through pipes (since 0.4).
 
 ```text
 rbi> hello
@@ -30,15 +30,17 @@ of the instruction there, for example `invalid opcode, at its instruction 0x4014
 | `run /bin/hello` | runs a program by its path |
 | `chello one two` | words after the name are the program's arguments |
 | `ls /bin` | the programs on board |
-| Ctrl+C | stops a running program (on the PS/2 keyboard) |
+| Ctrl+C | stops the running program and everything it started (from the keyboard or a serial terminal) |
+| Ctrl+D | on an empty line: tells a program reading the keyboard that the input has ended |
 
-Three programs are built into the kernel image and put in `/bin` when it starts:
+Four programs are built into the kernel image and put in `/bin` when it starts:
 
 | Program | Written in | What it shows |
 |---|---|---|
 | `hello` | RBIScript (`user/hello.rbis`) | printing through a system call, its own stack |
 | `chello` | C (`user/chello.c`), built by gcc | a Linux program running unchanged: arguments, data, floating point, `brk`, `mmap`, files, and the kernel refusing bad pointers. `chello ask` reads a line you type; `chello spin` loops for ever so you can try Ctrl+C |
 | `crash` | RBIScript (`user/crash.rbis`) | a program breaking the rules is stopped and the kernel carries on |
+| `tasks` | C (`user/tasks.c`) | several tasks at once: `fork`, `wait`, pipes both ways, 100,000 bytes through a 4 KiB pipe, `exec` with its output read through a pipe, sleeping, a child that spins for ever being interrupted by the timer, and filling the task table |
 
 ## What "outside the kernel" means
 
@@ -59,7 +61,29 @@ The pieces, each one a short file you can read:
 | `kernel/vm.rbis` | 4-level page tables: making an address space, giving a program pages, reaching its memory safely |
 | `kernel/elf.rbis` | reads a program file (ELF64) and puts its segments in memory |
 | `kernel/proc.rbis` | the `syscall` entry point, stepping into Ring 3 and back out, the program's first stack |
+| `kernel/task.rbis` | tasks, the scheduler, pipes, and the terminal that collects typed lines |
 | `kernel/syscall.rbis` | every system call |
+
+## Several at once
+
+A running program is a **task**. Up to 16 exist at a time. The timer interrupts whichever is running 100 times a
+second and the scheduler gives the next ready task its turn, round and round, so a task that never asks the kernel
+for anything still can't keep the CPU.
+
+- `fork` makes a second task that is a copy of the first, memory and all. `execve` turns a task into another
+  program. `wait4` tells a parent how a child ended. Together they are how one program starts another.
+- A **pipe** carries bytes from one task to another: 4 KiB at a time, the writer waiting when it's full and the
+  reader when it's empty. `dup2` points a task's output at one, which is how `a | b` will work in a shell.
+- A task that has to wait (for a key, a pipe, a child, a time) is set aside and costs nothing until something
+  changes. With every task waiting, the CPU sleeps.
+
+The shell waits until the program you ran, and every task it started, has ended.
+
+One design rule keeps this small: a task is never left half-way through the kernel. When it has to wait, the kernel
+backs it up onto its `syscall` instruction and sets it aside; when it's woken it simply makes the call again. So
+there is one kernel stack rather than one per task, and switching tasks is saving one set of registers and loading
+another. Linux and FreeBSD give each task a kernel stack instead, so a task can sleep inside a call; that is a
+change for later, when drivers need it.
 
 ## System calls
 
@@ -77,8 +101,14 @@ The code behind them is the RBI Kernel's own; nothing is copied from Linux.
 | 9, 11 | `mmap`, `munmap` | fresh zeroed memory (anonymous and private only: what `malloc` asks for) |
 | 12 | `brk` | the heap, up to 64 MiB |
 | 16 | `ioctl` | "is this a terminal?" and its size |
-| 35, 228 | `nanosleep`, `clock_gettime` | time since boot, in 10 ms steps |
-| 39, 186, 102... | `getpid`, `gettid`, `getuid`... | 1, and user 0: one program, one user so far |
+| 22, 293, 32, 33 | `pipe`, `pipe2`, `dup`, `dup2` | pipes between tasks |
+| 24 | `sched_yield` | gives up the rest of a turn |
+| 35, 228 | `nanosleep`, `clock_gettime` | the task sleeps; time since boot, in 10 ms steps |
+| 39, 110, 186, 102... | `getpid`, `getppid`, `gettid`, `getuid`... | the task's number, its parent's; user 0 (one user so far) |
+| 57, 58 | `fork`, `vfork` | a copy of the task (the memory is copied at once, not shared until written) |
+| 59 | `execve` | the task becomes another program; its arguments are passed on, its environment isn't yet |
+| 61 | `wait4` | how a child ended, waiting for it unless told not to |
+| 62 | `kill` | ends a task: every signal ends it, as there are no signal handlers yet |
 | 60, 231 | `exit`, `exit_group` | |
 | 63 | `uname` | `RBI`, the kernel's version, `x86_64` |
 | 79, 80, 83, 84, 87 | `getcwd`, `chdir`, `mkdir`, `rmdir`, `unlink` | |
@@ -109,8 +139,12 @@ builds and runs on Linux, which is a handy way to check a program before booting
 
 ## Limits, for now
 
-- **One program at a time**, and the shell waits for it. Tasks and a scheduler are the next step on the
-  [[Roadmap]].
+- **16 tasks at most**, sharing one CPU. There are no threads, and nothing runs in the background: the shell
+  waits for everything it started.
+- **No signals.** `kill` and Ctrl+C simply end a task; a program can't catch them. No job control, no sessions.
+- **`fork` copies all of a task's memory** straight away (about 300 KiB for a small program). Copy-on-write
+  comes later.
+- **No environment variables** are passed to programs yet, and there is no `/dev`, `/proc`, `poll` or `select`.
 - **Static, fixed-address programs only.** No shared libraries, no position-independent programs. A program built
   against glibc or musl needs more calls than are here.
 - **Programs come from the kernel image.** There is no disk driver yet, and files (including what programs
@@ -120,7 +154,4 @@ builds and runs on Linux, which is a handy way to check a program before booting
 - **SSE2, not AVX.** The kernel switches on the floating point and SSE every x86-64 CPU has. AVX isn't on yet, so
   a program built for a newer CPU level (`-march=x86-64-v3`, `-march=native`) is stopped with "invalid opcode"
   at its first AVX instruction. Build C programs with `-march=x86-64`, as `tools/embed-programs.py` does.
-- **No signals, no `fork`, no pipes, no threads.**
-- Ctrl+C is read from the PS/2 keyboard only. A program that never ends, started from a serial terminal, needs
-  the keyboard (or a restart) to stop it.
 - A file can hold 1 MiB, so that's the largest program.

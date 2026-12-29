@@ -131,15 +131,22 @@ loaded by Limine into `/` at boot.
 
 A program runs in Ring 3, in its own address space, and asks the kernel for things with `syscall`. Running one:
 
-1. `proc_load` makes an address space (`vm_space_new`: a fresh top-level page table whose upper half is the
+1. `task_spawn` (through `proc_image`) makes an address space (`vm_space_new`: a fresh top-level page table whose upper half is the
    kernel's), has `elf_load` put the file's segments in it, and builds the first stack: the arguments and a few
    facts for the program, as the System V ABI lays them out.
-2. `proc_run` switches to those page tables and calls `user_enter`, which saves the kernel's place and drops to
+2. `sched_run` switches to those page tables and calls `user_resume`, which saves the kernel's place and drops to
    Ring 3 with `iretq`.
 3. Each `syscall` lands in `syscall_entry`. It swaps to the kernel's stack, saves every register in the same frame
    an interrupt makes, and calls `syscall_dispatch`, which picks the call by its Linux number.
-4. `exit`, a CPU exception from the program, or Ctrl+C calls `user_leave`, which goes back to the place
-   `user_enter` saved. `proc_run` switches back to the kernel's page tables and frees every page the program had.
+4. `exit`, a CPU exception from the program, or Ctrl+C ends the task (`task_end` frees every page it had) and
+   `user_leave` goes back to the place `user_resume` saved, in the scheduler's loop.
+
+Several programs run at once as **tasks** (`task.rbis`). `sched_run` is a loop on the shell's own stack: read any
+typed keys, wake sleepers whose time has come, pick the next ready task and `user_resume` it. Control comes back
+to the loop when the timer interrupts the task, or it has to wait, or it ends; each time, the task's registers
+are copied from the interrupt frame into its slot first. A system call that has to wait answers `SYS_BLOCK`: the
+dispatcher moves the saved `rip` back two bytes onto the `syscall` instruction and parks the task, so the call
+runs again when it's woken. [[Programs]] explains why that keeps the kernel small.
 
 The kernel never follows a program's pointer directly: `vm_copy_in` and `vm_copy_out` look each page up in the
 program's own tables first. [[Programs]] has the table of system calls and the limits.

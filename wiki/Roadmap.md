@@ -15,6 +15,9 @@
   (files, memory, the terminal, time). An RBIScript program and a C program built by gcc for Linux both run
   unchanged; a program that breaks the rules is stopped and the kernel carries on. `[PASS] usermode`,
   `[PASS] linux_hello`. See [[Programs]]
+- **Tasks (0.4):** up to 16 programs at once, the timer sharing the CPU between them (round robin), `fork`,
+  `execve`, `wait4`, `kill`, pipes and `dup2`, sleeping, and a terminal that hands programs whole typed lines.
+  Ctrl+C from the keyboard or a serial terminal stops everything running. `[PASS] sched`
 - **Shell:** the `rbi>` shell and its eighteen commands, with `ls`, `cd`, `cat`, `mkdir`, `rm`, `echo TEXT > FILE`
   and `run`; a program in `/bin` runs by its name
 - **Tests:** unit tests on Linux, and QEMU tests on BIOS and UEFI that type into the shell
@@ -32,8 +35,8 @@ Each step boots in QEMU and proves itself with a `[PASS]` check on the serial po
    make system calls directly. `[PASS] linux_hello`. Still to come here: what a C library asks for at start-up
    (so a program linked against musl or glibc runs), position-independent programs, and `mprotect` that is
    enforced.
-3. **Tasks.** A scheduler that switches on the timer, `fork`/`exec`/`wait`, and pipes. Several programs at once.
-   `[PASS] sched`
+3. ~~Tasks~~ **done in 0.4.** `[PASS] sched`. Still to come here: signals a program can catch, copy-on-write
+   `fork`, threads, and running things in the background from the shell (`&`, `|`).
 4. **Programs from the boot disk.** Limine loads a ustar archive and the kernel unpacks it into `/`, in place of
    building programs into the kernel image as 0.3 does. A static BusyBox would give the usual Unix commands.
 5. **A desktop of its own.** A PS/2 mouse, a compositor with windows you can drag, a taskbar with a Start menu

@@ -61,7 +61,9 @@ What it does today:
 - **Programs**: code outside the kernel, in Ring 3, each in its own address space (4-level page tables), asking
   the kernel through the `syscall` instruction. System calls use Linux's numbers, so a static Linux program runs
   unchanged as far as the calls it makes are there: `/bin/hello` (RBIScript), `/bin/chello` (C, built by gcc)
-  and `/bin/crash`, which breaks the rules and is stopped while the kernel carries on. One program at a time so far.
+  and `/bin/crash`, which breaks the rules and is stopped while the kernel carries on.
+- **Tasks**: up to 16 programs at once. The timer shares the CPU between them; `fork`, `execve`, `wait4`, pipes
+  and `dup2` let programs start each other and pass data along. `/bin/tasks` tries all of it.
 - **Shell**: `run FILE`, `help`, `about`, `mem`, `uptime`, `cpuinfo`, `echo` (with `>` and `>>`), `ls`, `cd`, `pwd`, `cat`,
   `write`, `mkdir`, `touch`, `rm`, `layout uk|us`, `clear`, `reboot`. The prompt shows the folder you are in.
 
@@ -130,15 +132,16 @@ booting it on BIOS and UEFI.
 | `kernel/vm.rbis` | page tables: an address space per program |
 | `kernel/elf.rbis` | loads a program file (static ELF64) |
 | `kernel/proc.rbis` | the `syscall` entry, stepping into Ring 3 and out again |
+| `kernel/task.rbis` | tasks, the scheduler, pipes and the terminal |
 | `kernel/syscall.rbis` | the system calls, with Linux's numbers |
 | `kernel/shell.rbis` | the `rbi>` prompt and its commands |
-| `user/` | the programs put in `/bin`: `hello.rbis`, `chello.c`, `crash.rbis` |
+| `user/` | the programs put in `/bin`: `hello.rbis`, `chello.c`, `crash.rbis`, `tasks.c` |
 
 ### What's next
 
 The kernel is being built into its own ecosystem, a step at a time, each proven in QEMU before the next:
-programs outside the kernel and Linux's system call numbers are in (0.3); next come a scheduler with `fork` and
-`exec`, programs loaded from the boot disk, more of what C libraries ask for, then a desktop of
+programs outside the kernel with Linux's system call numbers (0.3) and several tasks at once (0.4) are in; next
+come programs loaded from the boot disk, more of what C libraries ask for, then a desktop of
 its own (mouse, windows, taskbar, Start menu), and disks, USB and networking. The full list, in order, is in the
 [Roadmap](https://github.com/Edx-X11/RBI-OS-/wiki/Roadmap).
 
