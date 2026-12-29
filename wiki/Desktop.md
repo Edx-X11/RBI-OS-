@@ -58,7 +58,8 @@ nothing like them). `user/rbiwin.h` wraps them for C:
 ```c
 #include "rbiwin.h"
 
-int main(void) {
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
     if (!win_open(320, 200, "Hello")) { put(2, win_error); return 1; }
     win_fill(0, 0, 320, 200, 0x261E2E);
     win_text("Hello, window!", 40, 90, 0xF472B6, 2);
