@@ -3,11 +3,12 @@
 # By default it downloads the latest RBIScript release. Set RBIS_REF to a branch or tag to build
 # that from source instead (needs Maven), e.g. RBIS_REF=main tools/get-rbis.sh
 #
-# The kernel needs an rbis whose assembler knows `ltr` and `.byte` (for Ring 3). If the latest release is older
-# than that, this builds RBIS_NEWER_REF from source instead; once a release has them, the download is used again.
+# The kernel needs an rbis that can put files on the boot image (--module, module_count()). If the latest
+# release is older than that, this builds RBIS_NEWER_REF from source instead; once a release has them, the
+# download is used again.
 set -e
 out="${1:-/tmp/rbis.jar}"
-newer="${RBIS_NEWER_REF:-asm-ltr-byte}"
+newer="${RBIS_NEWER_REF:-limine-modules}"
 
 from_source() {
   src="$(mktemp -d)"
@@ -21,9 +22,9 @@ from_source() {
 if [ -z "$RBIS_REF" ]; then
   curl -fsSL --retry 3 -o "$out" https://github.com/Edx-X11/RBIScript/releases/latest/download/rbis.jar
   probe="$(mktemp -d)"
-  printf '@entry\nfn kmain() {\n    asm!("mov rax, 0x48; ltr ax; .byte 0x90")\n    halt()\n}\n' > "$probe/probe.rbis"
+  printf '@entry\nfn kmain() {\n    asm!("mov rax, 0x48; ltr ax; .byte 0x90")\n    put_int(module_count())\n    halt()\n}\n' > "$probe/probe.rbis"
   if ! java -jar "$out" build "$probe/probe.rbis" -o "$probe/probe.elf" > /dev/null 2>&1; then
-    echo "get-rbis: the latest RBIScript release has no ltr or .byte in asm! yet; building '$newer' from source."
+    echo "get-rbis: the latest RBIScript release can't load boot modules yet; building '$newer' from source."
     from_source "$newer"
   fi
   rm -rf "$probe"

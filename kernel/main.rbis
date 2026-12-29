@@ -39,8 +39,17 @@ fn kmain() {
     }
     vm_init()
     user_init()
-    let installed = programs_install()
-    log(" ok ", ROSE_GREEN, "Programs run in Ring 3, each in its own address space; {installed} are in /bin.")
+    programs_install()
+    if disk_unpack_all() > 0 {
+        if disk_problems == 0 {
+            log(" ok ", ROSE_GREEN, "Boot disk: {disk_files} files unpacked into / ({disk_bytes / 1024} KiB).")
+        } else {
+            log("warn", ROSE_RED, "Boot disk: {disk_files} files unpacked into / ({disk_bytes / 1024} KiB); {disk_problems} entries were left out or damaged.")
+        }
+    } else {
+        log("warn", ROSE_RED, "No boot disk archive was loaded with the kernel: only the built-in programs are in /bin.")
+    }
+    log(" ok ", ROSE_GREEN, "Programs run in Ring 3, each in its own address space; {bin_count()} are in /bin.")
     log(" ok ", ROSE_GREEN, fpu_avx ? "Floating point: SSE and AVX, kept per task." : "Floating point: SSE, kept per task (this CPU has no AVX).")
     print("")
     print("Welcome to the RBI Kernel {VERSION}. Type help to see what you can do.")

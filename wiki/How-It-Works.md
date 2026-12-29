@@ -127,6 +127,14 @@ order, so `ls` needs no sorting. A file's bytes are one block that doubles when 
 Nothing reaches a disk yet. That comes after the disk drivers; until then the next step is unpacking an archive
 loaded by Limine into `/` at boot.
 
+## 5⅘. The boot disk (`tar.rbis`)
+
+Limine loads one more file with the kernel, `disk.tar`, and hands over where it is in memory (a *module*).
+`disk_unpack_all` walks the archive: each 512-byte header gives a name, a size in octal and a checksum, and the
+file's bytes follow, padded to 512. Folders on the way are made as needed, a file already there is replaced, and
+anything that isn't a plain file or folder is left out. A header whose checksum is wrong stops the unpacking
+there, with what came before kept. This is where `/bin` comes from.
+
 ## 5⅞. Programs (`gdt.rbis`, `vm.rbis`, `elf.rbis`, `proc.rbis`, `syscall.rbis`)
 
 A program runs in Ring 3, in its own address space, and asks the kernel for things with `syscall`. Running one:

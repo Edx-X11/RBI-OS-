@@ -1,0 +1,205 @@
+// kernel/tar.rbis: unpacks a tar archive (the plain "ustar" kind) into the filesystem. (BSD-2-Clause)
+//
+// The kernel has no disk driver yet, so its files arrive as one archive that Limine loads into memory with the
+// kernel (a "module"). A tar archive is as simple as archives get: for each file a 512-byte header (name, size
+// in octal, a checksum), then the file's bytes padded to a multiple of 512. Two empty headers end it.
+
+const TAR_BLOCK = 512
+
+struct TarStats {
+    files: u64,         // files written
+    folders: u64,       // folders made
+    bytes: u64,         // bytes of file contents
+    skipped: u64,       // entries left out: links and devices, names the filesystem can't hold, no memory
+    damaged: u64        // 1 if the archive ended early or a header's checksum was wrong (unpacking stops there)
+}
+
+var tar = TarStats { files: 0, folders: 0, bytes: 0, skipped: 0, damaged: 0 }
+let tar_path = reserve(272)
+
+// A number written in octal digits, as tar stores them (ended by a space or a 0).
+fn tar_octal(p: *u8, n) {
+    var value = 0
+    var i = 0
+    while i < n and p[i] == 32 { i += 1 }
+    while i < n and p[i] >= 48 and p[i] <= 55 {
+        value = value * 8 + (p[i] - 48)
+        i += 1
+    }
+    return value
+}
+
+// A header's checksum: its 512 bytes added up, with the checksum field itself counted as spaces.
+fn tar_checksum(h: *u8) {
+    var sum = 0
+    for i in 0..<TAR_BLOCK { sum += (i >= 148 and i < 156) ? 32 : h[i] }
+    return sum
+}
+
+fn tar_is_empty(h: *u8) {
+    for i in 0..<TAR_BLOCK {
+        return false if h[i] != 0
+    }
+    return true
+}
+
+// Builds "/prefix/name" in tar_path from a header. False if it's too long, or has a "." or ".." part (an archive
+// has no business climbing out of where it is unpacked), or is empty.
+fn tar_name(h: *u8) {
+    let out = tar_path as *mut u8
+    var n = 0
+    out[n] = 47
+    n += 1
+    for field in 0..<2 {
+        let start = field == 0 ? 345 : 0            // the prefix (155 bytes) comes before the name (100)
+        let len = field == 0 ? 155 : 100
+        var i = 0
+        while i < len and h[start + i] != 0 {
+            return false if n >= 255
+            out[n] = h[start + i]
+            n += 1
+            i += 1
+        }
+        if field == 0 and i > 0 {
+            out[n] = 47
+            n += 1
+        }
+    }
+    while n > 1 and out[n - 1] == 47 { n -= 1 }     // a folder's name ends in /
+    out[n] = 0
+    // Tidy "/./a" and "//a" to "/a", and refuse "..".
+    var from = 0
+    var to = 0
+    while out[from] != 0 {
+        if out[from] == 47 {
+            while out[from + 1] == 47 { from += 1 }
+            if out[from + 1] == 46 and (out[from + 2] == 47 or out[from + 2] == 0) {
+                from += 2
+                continue
+            }
+            return false if out[from + 1] == 46 and out[from + 2] == 46 and (out[from + 3] == 47 or out[from + 3] == 0)
+        }
+        out[to] = out[from]
+        to += 1
+        from += 1
+    }
+    out[to] = 0
+    return to > 1
+}
+
+// Makes every folder on the way to tar_path that isn't there yet. False if one can't be made.
+fn tar_make_parents() {
+    let p = tar_path as *mut u8
+    var i = 1
+    while p[i] != 0 {
+        if p[i] == 47 {
+            p[i] = 0
+            var dir = fs_resolve(tar_path)
+            if dir == 0 {
+                dir = fs_create(tar_path, FS_DIR)
+                if dir != 0 { tar.folders += 1 }
+            }
+            p[i] = 47
+            return false if dir == 0
+            return false if (dir as *mut FsNode).kind != FS_DIR
+        }
+        i += 1
+    }
+    return true
+}
+
+// Unpacks an archive of `size` bytes at `base` into the filesystem, from /. Returns how many files it wrote;
+// `tar` has the rest. A file that is already there is replaced.
+fn tar_unpack(base: *u8, size) {
+    tar.files = 0
+    tar.folders = 0
+    tar.bytes = 0
+    tar.skipped = 0
+    tar.damaged = 0
+    var at = 0
+    while at + TAR_BLOCK <= size {
+        let h = base + at
+        break if tar_is_empty(h)
+        if tar_octal(h + 148, 8) != tar_checksum(h) {
+            tar.damaged = 1
+            break
+        }
+        let length = tar_octal(h + 124, 12)
+        let kind = h[156]
+        let data = at + TAR_BLOCK
+        let next = data + ((length + TAR_BLOCK - 1) / TAR_BLOCK) * TAR_BLOCK
+        if length < 0 or next > size or next < data {
+            tar.damaged = 1
+            break
+        }
+        at = next
+        let is_file = kind == 48 or kind == 0       // '0', or 0 in old archives
+        let is_folder = kind == 53                  // '5'
+        if !(is_file or is_folder) or !tar_name(h) or !tar_make_parents() {
+            tar.skipped += 1
+            continue
+        }
+        var node = fs_resolve(tar_path)
+        if is_folder {
+            if node == 0 {
+                node = fs_create(tar_path, FS_DIR)
+                if node != 0 { tar.folders += 1 }
+            }
+            if node == 0 { tar.skipped += 1 }
+            continue
+        }
+        if node == 0 { node = fs_create(tar_path, FS_FILE) }
+        if node == 0 {
+            tar.skipped += 1
+            continue
+        }
+        if (node as *mut FsNode).kind != FS_FILE or fs_write(node, base + data, length, false) != length {
+            tar.skipped += 1
+            continue
+        }
+        tar.files += 1
+        tar.bytes += length
+    }
+    return tar.files
+}
+
+// How many programs /bin holds.
+fn bin_count() {
+    let bin = fs_resolve("/bin")
+    return 0 if bin == 0
+    return fs_count(bin)
+}
+
+// True if a 0-ended name ends with `ending`.
+fn name_ends_with(name: *u8, ending: string) {
+    let n = str_len(name)
+    let e = str_len(ending)
+    return false if e > n
+    for i in 0..<e {
+        return false if name[n - e + i] != ending[i]
+    }
+    return true
+}
+
+// Unpacks every archive Limine loaded with the kernel (modules whose names end in .tar). Returns how many
+// archives there were; `tar` has the last one's numbers, `disk_files` the total.
+var disk_files = 0
+var disk_bytes = 0
+var disk_problems = 0
+
+fn disk_unpack_all() {
+    var archives = 0
+    disk_files = 0
+    disk_bytes = 0
+    disk_problems = 0
+    for i in 0..<module_count() {
+        let m = module_entry(i)
+        continue unless name_ends_with(m.path as *u8, ".tar")
+        archives += 1
+        tar_unpack(m.address as *u8, m.size)
+        disk_files += tar.files
+        disk_bytes += tar.bytes
+        disk_problems += tar.skipped + tar.damaged
+    }
+    return archives
+}

@@ -69,7 +69,8 @@ jobs:
         run: |
           mkdir -p dist
           cp build/rbi-kernel.iso build/rbi-kernel.elf dist/
-          (cd dist && sha256sum rbi-kernel.iso rbi-kernel.elf > SHA256SUMS)
+          cp build/disk.tar dist/rbi-disk.tar
+          (cd dist && sha256sum rbi-kernel.iso rbi-kernel.elf rbi-disk.tar > SHA256SUMS)
           cat > notes.md <<NOTES
           The RBI Kernel $VERSION, a kernel written in RBIScript, booted by Limine on UEFI and BIOS.
 
@@ -87,9 +88,10 @@ jobs:
           |---|---|
           | \`rbi-kernel.iso\` | the bootable image (UEFI and BIOS) |
           | \`rbi-kernel.elf\` | the kernel itself, for Limine |
-          | \`SHA256SUMS\` | checksums for both |
+          | \`rbi-disk.tar\` | its boot disk: the programs and files it unpacks into /. Load it with the kernel as a Limine module (\`module_path:\`) |
+          | \`SHA256SUMS\` | checksums for all three |
 
           Built from ${GITHUB_SHA::7}.
           NOTES
-          gh release create "v$VERSION" dist/rbi-kernel.iso dist/rbi-kernel.elf dist/SHA256SUMS \
+          gh release create "v$VERSION" dist/rbi-kernel.iso dist/rbi-kernel.elf dist/rbi-disk.tar dist/SHA256SUMS \
             --title "RBI Kernel $VERSION" --notes-file notes.md --target "$GITHUB_SHA"

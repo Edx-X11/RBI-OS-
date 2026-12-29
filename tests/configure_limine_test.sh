@@ -34,6 +34,7 @@ conf="$work/boot/limine.conf"
 [ "$(grep -c '^/RBI Kernel' "$conf")" = 1 ] || fail "the RBI Kernel entry isn't there exactly once"
 grep -A3 '^/RBI Kernel' "$conf" | grep -q 'protocol: limine' || fail "the RBI Kernel entry isn't a Limine-protocol entry"
 grep -A3 '^/RBI Kernel' "$conf" | grep -q 'path: boot():/rbi-kernel.elf' || fail "the RBI Kernel entry points elsewhere"
+if grep -q 'rbi-disk.tar' "$conf"; then fail "a boot disk was listed though the package shipped none"; fi
 cmp -s "$work/usr/share/rbi-os/rbi-kernel.elf" "$work/boot/rbi-kernel.elf" || fail "the kernel wasn't copied next to limine.conf"
 [ "$(grep -c '^/+RBI OS$' "$conf")" = 1 ] || fail "the installed system's entries aren't under the RBI OS name"
 grep -q '^/+CachyOS' "$conf" && fail "the CachyOS name is still on the menu"
@@ -47,4 +48,13 @@ done <<< "$before"
 # with another boot loader there's no limine.conf: nothing to do, and no error
 rm "$conf"
 RBI_TEST_ROOT="$work" bash "$script" | grep -q "nothing to do" || fail "it should do nothing without limine.conf"
-echo "✓ configure-limine: names the menu and the system's entries RBI OS, adds the RBI Kernel once, keeps every other line"
+
+# when the package ships the kernel's boot disk too, the entry loads it as a module
+printf '%s\n' "$before" > "$conf"
+printf 'pretend archive' > "$work/usr/share/rbi-os/rbi-disk.tar"
+RBI_TEST_ROOT="$work" bash "$script" > /dev/null
+RBI_TEST_ROOT="$work" bash "$script" > /dev/null
+[ "$(grep -c 'module_path: boot():/rbi-disk.tar' "$conf")" = 1 ] || fail "the boot disk isn't listed exactly once"
+[ "$(tail -1 "$conf")" = "    module_path: boot():/rbi-disk.tar" ] || fail "the boot disk isn't under the RBI Kernel entry"
+cmp -s "$work/usr/share/rbi-os/rbi-disk.tar" "$work/boot/rbi-disk.tar" || fail "the boot disk wasn't copied next to limine.conf"
+echo "✓ configure-limine: names the menu and the system's entries RBI OS, adds the RBI Kernel once (with its boot disk when there is one), keeps every other line"

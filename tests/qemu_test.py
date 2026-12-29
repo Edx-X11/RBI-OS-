@@ -257,6 +257,13 @@ try:
     off = abs(calendar.timegm(tuple(int(x) for x in m.groups())) - time.time()) if m else None
     check(off is not None and off < 120, f"date is the real time (within {off:.0f} s of this machine's clock)" if off is not None else "date is the real time")
 
+    # The boot disk: an archive Limine loads with the kernel, unpacked into / at boot. /bin comes from it.
+    m = re.search(r"Boot disk: (\d+) files unpacked into / \((\d+) KiB\)\.", boot)
+    check(m is not None and int(m.group(1)) >= 13, f"bootdisk: the kernel unpacked its boot disk ({m.group(0) if m else 'no such line'})")
+    check("No boot disk archive" not in boot and "left out or damaged" not in boot, "bootdisk: nothing in it was left out or damaged")
+    run("cat /etc/welcome", "This file came from the boot disk", "bootdisk: a file from the disk's own folder is in /etc")
+    run("cat /home/readme.txt", "/home is yours", "bootdisk: and one in /home")
+
     # Programs: outside the kernel, in Ring 3, each in its own address space, asking through system calls.
     check("Programs run in Ring 3" in boot, "boot log: Ring 3 is set up and the programs are in /bin")
     run("ls /bin", re.compile(r"chello +\d+ bytes\s+(clib\w* +\d+ bytes\s+)*crash +\d+ bytes\s+echo +\d+ bytes\s+env +\d+ bytes\s+hello +\d+ bytes"), "/bin holds the programs")
